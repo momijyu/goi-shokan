@@ -8,7 +8,7 @@ import {
 import { evaluateKanjiDifficulty } from "@/data/kanjiLevels";
 import { createProceduralCard, type MinedCardResult } from "@/lib/analyzer";
 import type { RunState } from "@/lib/battleEngine";
-import { hashStringToSeed } from "@/lib/bignum";
+import { getTodayJstDateKey, hashStringToSeed } from "@/lib/bignum";
 import { getRunRankingBucketKey } from "@/lib/rankings";
 import {
   formatSkillDescription,
@@ -61,9 +61,38 @@ export function createInitialSaveData(): PlayerSaveData {
     bestRunRecords: {},
     bestDamage: 0,
     totalSummons: 0,
+    packPoints: INITIAL_PACK_POINTS,
+    lastFreePackDate: null,
+    totalPacksOpened: 0,
     recentTextHashes: [],
     tutorialDismissed: false,
   };
+}
+
+export const INITIAL_PACK_POINTS = 150;
+
+export function getPackPoints(data: Pick<PlayerSaveData, "packPoints">): number {
+  return typeof data.packPoints === "number" && Number.isFinite(data.packPoints)
+    ? Math.max(0, Math.floor(data.packPoints))
+    : INITIAL_PACK_POINTS;
+}
+
+export function hasDailyFreePackAvailable(
+  data: Pick<PlayerSaveData, "lastFreePackDate">,
+  todayKey = getTodayJstDateKey()
+): boolean {
+  return data.lastFreePackDate !== todayKey;
+}
+
+export function calcRunPackPointReward(
+  clearedStages: string[],
+  history: Pick<RunHistoryEntry, "stageId" | "cleared" | "reachedFloor">
+): number {
+  const floorPts = Math.max(1, Math.floor(history.reachedFloor)) * 10;
+  const clearPts = history.cleared ? 60 : 0;
+  const firstClearPts =
+    history.cleared && !clearedStages.includes(history.stageId) ? 60 : 0;
+  return floorPts + clearPts + firstClearPts;
 }
 
 function hasValidCardStats(word: Partial<OwnedWord>): boolean {
@@ -250,6 +279,15 @@ export function loadSaveData(): PlayerSaveData {
       aceTerm: validAceTerm,
       deckPresets: safePresets,
       activePresetId: safeActivePresetId,
+      packPoints: getPackPoints(parsed),
+      lastFreePackDate:
+        typeof parsed.lastFreePackDate === "string"
+          ? parsed.lastFreePackDate
+          : null,
+      totalPacksOpened:
+        typeof parsed.totalPacksOpened === "number"
+          ? Math.max(0, Math.floor(parsed.totalPacksOpened))
+          : 0,
       recentTextHashes: parsed.recentTextHashes ?? [],
     };
     merged.unlockedAchievements = checkCollectionAchievements(merged);
@@ -373,62 +411,16 @@ export function getTextSignature(text: string): string {
   return `${normalized.length}_${hashStringToSeed(normalized)}`;
 }
 
-export function applyMiningPackToSave(
-  current: PlayerSaveData,
+function mergePackCardsIntoOwnedWords(
+  currentOwned: Record<string, OwnedWord>,
   pack: MinedCardResult[],
-  rawText: string,
-  options?: { registerNewOnlyOnDuplicate?: boolean }
+  now: string
 ): {
-  next: PlayerSaveData;
+  nextOwned: Record<string, OwnedWord>;
   newTerms: string[];
   upgradedTerms: string[];
-  isDuplicateText: boolean;
 } {
-  const sig = getTextSignature(rawText);
-  const recent = current.recentTextHashes ?? [];
-  const now = new Date().toISOString();
-
-  if (recent.includes(sig)) {
-    if (options?.registerNewOnlyOnDuplicate) {
-      const nextOwned = { ...current.ownedWords };
-      const newTerms: string[] = [];
-      for (const item of pack) {
-        const term = item.entry.term;
-        if (!nextOwned[term]) {
-          nextOwned[term] = {
-            ...item.entry,
-            obtainCount: 1,
-            firstSnippet: item.snippet,
-            firstDiscoveredAt: now,
-            isUnknownGenerated: item.isUnknownGenerated,
-          };
-          newTerms.push(term);
-        }
-      }
-      if (newTerms.length > 0) {
-        const updated: PlayerSaveData = {
-          ...current,
-          ownedWords: nextOwned,
-        };
-        updated.unlockedAchievements = checkCollectionAchievements(updated);
-        saveSaveData(updated);
-        return {
-          next: updated,
-          newTerms,
-          upgradedTerms: [],
-          isDuplicateText: true,
-        };
-      }
-    }
-    return {
-      next: current,
-      newTerms: [],
-      upgradedTerms: [],
-      isDuplicateText: true,
-    };
-  }
-
-  const nextOwned = { ...current.ownedWords };
+  const nextOwned = { ...currentOwned };
   const newTerms: string[] = [];
   const upgradedTerms: string[] = [];
 
@@ -463,15 +455,141 @@ export function applyMiningPackToSave(
     }
   }
 
+  return { nextOwned, newTerms, upgradedTerms };
+}
+
+export function applyMiningPackToSave(
+  current: PlayerSaveData,
+  pack: MinedCardResult[],
+  rawText: string,
+  options?: { registerNewOnlyOnDuplicate?: boolean }
+): {
+  next: PlayerSaveData;
+  newTerms: string[];
+  upgradedTerms: string[];
+  isDuplicateText: boolean;
+  earnedPackPoints: number;
+} {
+  const sig = getTextSignature(rawText);
+  const recent = current.recentTextHashes ?? [];
+  const now = new Date().toISOString();
+
+  if (recent.includes(sig)) {
+    if (options?.registerNewOnlyOnDuplicate) {
+      const nextOwned = { ...current.ownedWords };
+      const newTerms: string[] = [];
+      for (const item of pack) {
+        const term = item.entry.term;
+        if (!nextOwned[term]) {
+          nextOwned[term] = {
+            ...item.entry,
+            obtainCount: 1,
+            firstSnippet: item.snippet,
+            firstDiscoveredAt: now,
+            isUnknownGenerated: item.isUnknownGenerated,
+          };
+          newTerms.push(term);
+        }
+      }
+      if (newTerms.length > 0) {
+        const updated: PlayerSaveData = {
+          ...current,
+          ownedWords: nextOwned,
+        };
+        updated.unlockedAchievements = checkCollectionAchievements(updated);
+        saveSaveData(updated);
+        return {
+          next: updated,
+          newTerms,
+          upgradedTerms: [],
+          isDuplicateText: true,
+          earnedPackPoints: 0,
+        };
+      }
+    }
+    return {
+      next: current,
+      newTerms: [],
+      upgradedTerms: [],
+      isDuplicateText: true,
+      earnedPackPoints: 0,
+    };
+  }
+
+  const { nextOwned, newTerms, upgradedTerms } = mergePackCardsIntoOwnedWords(
+    current.ownedWords,
+    pack,
+    now
+  );
+  const newNonFCount = pack.filter(
+    (item) => newTerms.includes(item.entry.term) && item.entry.rank !== "F"
+  ).length;
+  const earnedPackPoints = newNonFCount * 10;
+
   const updated: PlayerSaveData = {
     ...current,
     ownedWords: nextOwned,
     totalSummons: current.totalSummons + 1,
+    packPoints: getPackPoints(current) + earnedPackPoints,
     recentTextHashes: [sig, ...recent].slice(0, 5),
   };
   updated.unlockedAchievements = checkCollectionAchievements(updated);
   saveSaveData(updated);
-  return { next: updated, newTerms, upgradedTerms, isDuplicateText: false };
+  return {
+    next: updated,
+    newTerms,
+    upgradedTerms,
+    isDuplicateText: false,
+    earnedPackPoints,
+  };
+}
+
+export function applyRandomPackToSave(
+  current: PlayerSaveData,
+  pack: MinedCardResult[],
+  options: { useFreeDaily: boolean; pointCost: number }
+): {
+  ok: boolean;
+  next: PlayerSaveData;
+  newTerms: string[];
+  upgradedTerms: string[];
+} {
+  const todayKey = getTodayJstDateKey();
+  const currentPts = getPackPoints(current);
+  const canUseFree = options.useFreeDaily && hasDailyFreePackAvailable(current, todayKey);
+  if (!canUseFree && currentPts < options.pointCost) {
+    return { ok: false, next: current, newTerms: [], upgradedTerms: [] };
+  }
+
+  const now = new Date().toISOString();
+  const { nextOwned, newTerms, upgradedTerms } = mergePackCardsIntoOwnedWords(
+    current.ownedWords,
+    pack,
+    now
+  );
+
+  const updated: PlayerSaveData = {
+    ...current,
+    ownedWords: nextOwned,
+    packPoints: canUseFree ? currentPts : Math.max(0, currentPts - options.pointCost),
+    lastFreePackDate: canUseFree ? todayKey : current.lastFreePackDate ?? null,
+    totalPacksOpened: (current.totalPacksOpened ?? 0) + 1,
+  };
+  updated.unlockedAchievements = checkCollectionAchievements(updated);
+  saveSaveData(updated);
+  return { ok: true, next: updated, newTerms, upgradedTerms };
+}
+
+export function addPackPointsInSave(
+  current: PlayerSaveData,
+  delta: number
+): PlayerSaveData {
+  const updated: PlayerSaveData = {
+    ...current,
+    packPoints: Math.max(0, getPackPoints(current) + Math.floor(delta)),
+  };
+  saveSaveData(updated);
+  return updated;
 }
 
 export function updateDeckPoolInSave(
@@ -637,6 +755,7 @@ export function recordRunResultInSave(
   if (history.cleared && englishCardCount >= 3) unlocked.add("english_deck_win");
   if (history.cleared && deckSize <= 8) unlocked.add("minimalist_win");
 
+  const earnedPackPoints = calcRunPackPointReward(current.clearedStages, history);
   const clearedStages = history.cleared
     ? Array.from(new Set([...current.clearedStages, history.stageId]))
     : current.clearedStages;
@@ -644,6 +763,7 @@ export function recordRunResultInSave(
   const next: PlayerSaveData = {
     ...current,
     clearedStages,
+    packPoints: getPackPoints(current) + earnedPackPoints,
     discoveredRelics: Array.from(
       new Set([...current.discoveredRelics, ...params.discoveredRelics])
     ),

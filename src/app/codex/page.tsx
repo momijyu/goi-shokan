@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Lock } from "lucide-react";
+import Link from "next/link";
+import { Lock, PackageOpen } from "lucide-react";
 import { AttributeGuideBar } from "@/components/AttributeGuideBar";
 import { useSaveData } from "@/components/GameShell";
 import { WordCard } from "@/components/WordCard";
@@ -111,8 +112,17 @@ export default function CodexPage() {
                     </h2>
                     <p className="text-xs text-[#A89F8E]">{pack.description}</p>
                   </div>
-                  <div className="font-mono text-xs font-bold text-[#E3B94E]">
-                    達成 {collectedCount} / {pack.terms.length}（{pct}%）
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="font-mono text-xs font-bold text-[#E3B94E]">
+                      達成 {collectedCount} / {pack.terms.length}（{pct}%）
+                    </div>
+                    <Link
+                      href={`/?mode=packs&pack=${pack.id}`}
+                      className="inline-flex items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2.5 py-1 font-mono text-[11px] font-bold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
+                    >
+                      <PackageOpen className="h-3.5 w-3.5" />
+                      <span>このパックを引く</span>
+                    </Link>
                   </div>
                 </div>
                 <div className="h-1.5 w-full bg-[#0B0A0E]">

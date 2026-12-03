@@ -1,8 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { Sparkles } from "lucide-react";
+import { Sparkles, Scissors } from "lucide-react";
 import type { Rank } from "@/types/game";
 
 interface ExcavationBannerBurstProps {
@@ -12,6 +12,8 @@ interface ExcavationBannerBurstProps {
   hasUR: boolean;
   hasSSR: boolean;
   isDuplicate: boolean;
+  bannerLabel?: string;
+  earnedPackPoints?: number;
 }
 
 const BURST_PARTICLES = [
@@ -155,6 +157,8 @@ export function ExcavationBannerBurst({
   hasUR,
   hasSSR,
   isDuplicate,
+  bannerLabel,
+  earnedPackPoints = 0,
 }: ExcavationBannerBurstProps) {
   return (
     <motion.div
@@ -176,8 +180,20 @@ export function ExcavationBannerBurst({
       <div className="relative flex flex-wrap items-center gap-2 font-mono text-[11px]">
         <span className="inline-flex items-center gap-1 font-bold text-[#F4D06F]">
           <Sparkles className="h-3.5 w-3.5 text-[#E3B94E]" />
-          <span>{isDuplicate ? "解析スキャン完了" : "言霊採掘成功！"}</span>
+          <span>
+            {bannerLabel ?? (isDuplicate ? "解析スキャン完了" : "言霊採掘成功！")}
+          </span>
         </span>
+        {earnedPackPoints > 0 && (
+          <motion.span
+            initial={{ scale: 0.7, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 450, damping: 20, delay: 0.1 }}
+            className="border border-[#5A4722] bg-[#221A0E] px-1.5 py-0.5 font-bold text-[#E3B94E]"
+          >
+            結晶 +{earnedPackPoints}pt
+          </motion.span>
+        )}
         {newCount > 0 && (
           <motion.span
             initial={{ scale: 0.7, opacity: 0 }}
@@ -319,5 +335,319 @@ export function MiningCardRevealFrame({
 
       {children}
     </motion.div>
+  );
+}
+
+interface SealedPackPromptProps {
+  packTitle: string;
+  packSubtitle: string;
+  cardCount: number;
+  topRank: Rank;
+  accentColor?: string;
+  onTearComplete: () => void;
+  onSkipAll: () => void;
+}
+
+/**
+ * Interactive sealed booster pack shown before revealing cards.
+ * Displays rarity aura omens (UR/SSR) and triggers a slash-tear opening transition.
+ */
+export function SealedPackPrompt({
+  packTitle,
+  packSubtitle,
+  cardCount,
+  topRank,
+  accentColor = "#E3B94E",
+  onTearComplete,
+  onSkipAll,
+}: SealedPackPromptProps) {
+  const [tearing, setTearing] = useState(false);
+  const isUR = topRank === "UR";
+  const isSSR = topRank === "SSR";
+  const isF = topRank === "F";
+
+  const omenColor = isUR
+    ? "#E05A47"
+    : isSSR
+      ? "#F4D06F"
+      : isF
+        ? "#A78BFA"
+        : accentColor;
+
+  const omenHint = isUR
+    ? "未知なる『異』の気配が脈動している…！"
+    : isSSR
+      ? "黄金の『極』オーラが封蝋から漏れている…！"
+      : isF
+        ? "怪しいノイズがパックを震わせている…"
+        : "封印を解いて言霊を解き放とう";
+
+  const handleTear = () => {
+    if (tearing) return;
+    setTearing(true);
+    window.setTimeout(() => {
+      onTearComplete();
+    }, 320);
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.92 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.25 }}
+      className="relative flex flex-col items-center justify-center overflow-hidden border border-[#3A332A] bg-[#0E0C12] px-4 py-8 text-center sm:py-10"
+    >
+      {/* Background Omen Pulse */}
+      <motion.div
+        aria-hidden="true"
+        animate={{
+          opacity: isUR || isSSR ? [0.22, 0.55, 0.22] : [0.12, 0.28, 0.12],
+          scale: [0.95, 1.06, 0.95],
+        }}
+        transition={{ duration: isUR ? 1.1 : 1.7, repeat: Infinity, ease: "easeInOut" }}
+        style={{
+          background: `radial-gradient(circle at center, ${omenColor}44 0%, transparent 65%)`,
+        }}
+        className="pointer-events-none absolute inset-0"
+      />
+
+      {/* Interactive Booster Pack Card (Stationary hit target wrapping animated visual) */}
+      <button
+        type="button"
+        onClick={handleTear}
+        disabled={tearing}
+        className="group relative cursor-pointer focus:outline-none"
+      >
+        <motion.div
+          whileHover={tearing ? undefined : { scale: 1.03, y: -4 }}
+          whileTap={tearing ? undefined : { scale: 0.97 }}
+          animate={
+            tearing
+              ? { scale: [1, 1.12, 1.24], opacity: [1, 1, 0] }
+              : isUR || isSSR
+                ? { y: [0, -4, 0], rotate: [0, -0.6, 0.6, 0] }
+                : { y: [0, -2, 0] }
+          }
+          transition={
+            tearing
+              ? { duration: 0.32, ease: "easeOut" }
+              : { duration: isUR ? 1.4 : 2.2, repeat: Infinity, ease: "easeInOut" }
+          }
+          style={{
+            borderColor: omenColor,
+            boxShadow:
+              isUR || isSSR
+                ? `0 0 32px ${omenColor}55, inset 0 0 20px ${omenColor}22`
+                : `0 0 18px ${omenColor}28`,
+          }}
+          className="relative flex h-64 w-48 flex-col items-center justify-between overflow-hidden border-2 bg-gradient-to-b from-[#1D1924] via-[#131018] to-[#0B0A0E] p-4 shadow-2xl sm:h-72 sm:w-52"
+        >
+        {/* Top Crimped Foil Strip */}
+        <div
+          style={{ borderColor: `${omenColor}66` }}
+          className="flex w-full items-center justify-between border-b pb-2 font-mono text-[10px] font-bold tracking-widest text-[#CFC8B8]"
+        >
+          <span>GOI-SHOKAN</span>
+          <span style={{ color: omenColor }}>{cardCount}枚封入</span>
+        </div>
+
+        {/* Diagonal Foil Sheen */}
+        <motion.span
+          aria-hidden="true"
+          animate={{ x: ["-130%", "230%"] }}
+          transition={{ duration: 2.6, repeat: Infinity, repeatDelay: 1.2, ease: "easeInOut" }}
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/15 to-transparent"
+        />
+
+        {/* Center Wax Seal */}
+        <div className="relative my-2 flex flex-col items-center">
+          <div
+            style={{
+              borderColor: omenColor,
+              backgroundColor: `${omenColor}18`,
+            }}
+            className="flex h-20 w-20 items-center justify-center rounded-full border-2 shadow-inner transition-transform group-hover:scale-105"
+          >
+            <span
+              style={{ color: omenColor }}
+              className="font-serif text-3xl font-extrabold"
+            >
+              封
+            </span>
+          </div>
+          <h3 className="mt-3 font-serif text-base font-extrabold leading-tight text-[#F7F3EA]">
+            {packTitle}
+          </h3>
+          <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#A89F8E]">
+            {packSubtitle}
+          </p>
+        </div>
+
+        {/* Bottom Call to Action */}
+        <div
+          style={{ borderColor: `${omenColor}77`, color: omenColor }}
+          className="inline-flex w-full items-center justify-center gap-1.5 border bg-[#0B0A0E]/85 py-1.5 font-mono text-xs font-extrabold"
+        >
+          <Scissors className="h-3.5 w-3.5" />
+          <span>{tearing ? "開封中..." : "タップして開封！"}</span>
+        </div>
+
+        {/* Slash Tear Line */}
+        {tearing && (
+          <motion.div
+            initial={{ scaleX: 0, opacity: 1 }}
+            animate={{ scaleX: 1.3, opacity: [1, 1, 0] }}
+            transition={{ duration: 0.28 }}
+            style={{ backgroundColor: omenColor }}
+            className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 shadow-[0_0_24px_#fff]"
+          />
+        )}
+        </motion.div>
+      </button>
+
+      <p
+        style={{ color: isUR || isSSR ? omenColor : "#A89F8E" }}
+        className="mt-4 font-mono text-xs font-bold"
+      >
+        {omenHint}
+      </p>
+
+      <button
+        type="button"
+        onClick={onSkipAll}
+        className="mt-2 font-mono text-[11px] text-[#787166] underline underline-offset-4 hover:text-[#CFC8B8]"
+      >
+        演出をスキップしてすべて公開
+      </button>
+    </motion.div>
+  );
+}
+
+const RANK_BACK_STYLE: Record<
+  Rank,
+  { border: string; glow: string; label: string; badge: string }
+> = {
+  UR: {
+    border: "#E05A47",
+    glow: "rgba(224,90,71,0.5)",
+    label: "『異』兆候",
+    badge: "text-[#F7B5AD] border-[#E05A47]/70 bg-[#301214]",
+  },
+  SSR: {
+    border: "#F4D06F",
+    glow: "rgba(244,208,111,0.45)",
+    label: "『極』兆候",
+    badge: "text-[#F7DF9C] border-[#D4AF37]/70 bg-[#2D220D]",
+  },
+  SR: {
+    border: "#57B889",
+    glow: "rgba(87,184,137,0.3)",
+    label: "『雅』兆候",
+    badge: "text-[#9BD1B5] border-[#2F7D5B]/70 bg-[#11221B]",
+  },
+  R: {
+    border: "#69A3D9",
+    glow: "rgba(105,163,217,0.22)",
+    label: "『粋』",
+    badge: "text-[#9DC7EE] border-[#2E5C8A]/70 bg-[#101822]",
+  },
+  N: {
+    border: "#6E6556",
+    glow: "rgba(138,115,72,0.16)",
+    label: "『常』",
+    badge: "text-[#CFC8B8] border-[#4A4236] bg-[#16131C]",
+  },
+  F: {
+    border: "#9F7AEA",
+    glow: "rgba(159,122,234,0.34)",
+    label: "不穏…",
+    badge: "text-[#D6BCFA] border-[#805AD5]/70 bg-[#221738]",
+  },
+};
+
+/**
+ * Interactive card slot inside an opened pack: stays face-down with a rank-colored omen
+ * until tapped (or revealed via "Reveal All"), then flips into the real card frame.
+ */
+export function PackRevealCardSlot({
+  revealSeq,
+  index,
+  rank,
+  isNew,
+  isUpgraded,
+  revealed,
+  onReveal,
+  children,
+}: {
+  revealSeq: number;
+  index: number;
+  rank: Rank;
+  isNew: boolean;
+  isUpgraded: boolean;
+  revealed: boolean;
+  onReveal: () => void;
+  children: ReactNode;
+}) {
+  if (revealed) {
+    return (
+      <MiningCardRevealFrame
+        revealSeq={revealSeq}
+        index={0}
+        rank={rank}
+        isNew={isNew}
+        isUpgraded={isUpgraded}
+      >
+        {children}
+      </MiningCardRevealFrame>
+    );
+  }
+
+  const style = RANK_BACK_STYLE[rank];
+  const isHigh = rank === "UR" || rank === "SSR";
+
+  return (
+    <motion.button
+      type="button"
+      onClick={onReveal}
+      initial={{ opacity: 0, y: 14, scale: 0.92 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ delay: index * 0.05, duration: 0.24 }}
+      whileHover={{ y: -4, scale: 1.02 }}
+      whileTap={{ scale: 0.96 }}
+      style={{
+        borderColor: style.border,
+        boxShadow: isHigh ? `0 0 22px ${style.glow}` : `0 0 10px ${style.glow}`,
+      }}
+      className="group relative flex min-h-[212px] w-full cursor-pointer flex-col items-center justify-between overflow-hidden border-2 bg-gradient-to-b from-[#17131D] via-[#100D14] to-[#0B0A0E] p-3 text-center"
+    >
+      <div className="flex w-full items-center justify-between font-mono text-[10px]">
+        <span className="text-[#787166]">#{index + 1}</span>
+        <span className={`border px-1.5 py-0.5 font-bold ${style.badge}`}>
+          {style.label}
+        </span>
+      </div>
+
+      <motion.div
+        animate={
+          isHigh
+            ? { scale: [1, 1.08, 1], opacity: [0.85, 1, 0.85] }
+            : { scale: [1, 1.03, 1] }
+        }
+        transition={{ duration: isHigh ? 1.1 : 2, repeat: Infinity, ease: "easeInOut" }}
+        style={{ borderColor: style.border }}
+        className="flex h-16 w-16 items-center justify-center rounded-full border bg-[#0B0A0E]/80"
+      >
+        <span
+          style={{ color: style.border }}
+          className="font-serif text-2xl font-extrabold"
+        >
+          語
+        </span>
+      </motion.div>
+
+      <div className="w-full border-t border-[#2E2822] pt-2 font-mono text-[11px] font-bold text-[#E3B94E] group-hover:text-[#F7F3EA]">
+        タップしてめくる
+      </div>
+    </motion.button>
   );
 }

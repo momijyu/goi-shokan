@@ -10,6 +10,7 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  Coins,
   Compass,
   Download,
   FileText,
@@ -17,6 +18,7 @@ import {
   Heart,
   Layers,
   Loader2,
+  PackageOpen,
   RotateCcw,
   Share2,
   Shield,
@@ -82,6 +84,8 @@ import { playCombatSound } from "@/lib/soundFx";
 import {
   applyDeckPresetInSave,
   applyMiningPackToSave,
+  calcRunPackPointReward,
+  getPackPoints,
   loadActiveRunState,
   recordRunResultInSave,
   saveActiveRunState,
@@ -802,7 +806,7 @@ export default function DungeonPage() {
             <button
               type="button"
               onClick={() => handleStartStage("stage_2", true)}
-              className="shrink-0 border border-[#E3B94E] bg-[#C93A2B] px-5 py-3 font-serif text-sm font-extrabold tracking-wider text-[#F7F3EA] transition-colors hover:bg-[#A62D20]"
+              className="game-btn-crimson shrink-0 cursor-pointer px-5 py-3 font-serif text-sm font-extrabold tracking-wider"
             >
               日替わり迷宮へ潜る
             </button>
@@ -852,7 +856,7 @@ export default function DungeonPage() {
                   <button
                     type="button"
                     onClick={() => handleStartStage(stage.id, false)}
-                    className="shrink-0 border border-[#8A7348] bg-[#1D1924] px-5 py-2.5 font-serif text-sm font-bold text-[#E3B94E] transition-colors hover:border-[#D4AF37] hover:bg-[#2B2434]"
+                    className="game-btn-gold shrink-0 cursor-pointer px-5 py-2.5 font-serif text-sm font-extrabold"
                   >
                     挑戦する
                   </button>
@@ -1883,19 +1887,22 @@ export default function DungeonPage() {
                           role: "attack" as CommandRole,
                           label: "こうげき",
                           icon: Sword,
-                          accent: "border-[#B8332A] bg-[#261314] text-[#F2ECE0] hover:bg-[#C93A2B]",
+                          accent:
+                            "border-[#E76557] border-b-[3px] border-b-[#6E1710] bg-gradient-to-b from-[#B93529] to-[#8F231A] text-[#FFF9F5] hover:brightness-110 active:translate-y-[1px]",
                         },
                         {
                           role: "skill" as CommandRole,
                           label: "スキル",
                           icon: Sparkles,
-                          accent: "border-[#B0872D] bg-[#261E0E] text-[#E3B94E] hover:bg-[#3A2D12]",
+                          accent:
+                            "border-[#F4D06F] border-b-[3px] border-b-[#8A671A] bg-gradient-to-b from-[#E5BE53] to-[#C29727] text-[#140F07] hover:brightness-105 active:translate-y-[1px]",
                         },
                         {
                           role: "guard" as CommandRole,
                           label: "ぼうぎょ",
                           icon: Shield,
-                          accent: "border-[#2E5C8A] bg-[#131D28] text-[#69A3D9] hover:bg-[#1E3145]",
+                          accent:
+                            "border-[#69A3D9] border-b-[3px] border-b-[#1D4063] bg-gradient-to-b from-[#2E6295] to-[#1E446B] text-[#F2F8FF] hover:brightness-110 active:translate-y-[1px]",
                         },
                       ] as const
                     ).map((cmd) => {
@@ -1966,9 +1973,9 @@ export default function DungeonPage() {
                           type="button"
                           disabled={!affordable}
                           onClick={() => handlePlayCommand(cmd.role)}
-                          className={`flex flex-col items-center justify-center gap-0.5 border py-1.5 font-serif transition-colors lg:py-2 ${
+                          className={`flex flex-col items-center justify-center gap-0.5 rounded-md border py-1.5 font-serif transition-all lg:py-2 ${
                             affordable
-                              ? cmd.accent
+                              ? `${cmd.accent} cursor-pointer`
                               : "cursor-not-allowed border-[#2A241E] bg-[#121016] text-[#5C564C]"
                           }`}
                         >
@@ -2109,7 +2116,7 @@ export default function DungeonPage() {
                       setDeckTab("draw");
                       setDeckModalOpen(true);
                     }}
-                    className="border border-[#2E2822] bg-[#121016] px-2.5 py-1.5 text-[#CFC8B8] hover:border-[#8A7348] hover:text-[#E3B94E] lg:px-2 lg:py-1"
+                    className="game-btn-slate cursor-pointer px-2.5 py-1.5 text-xs lg:px-2.5 lg:py-1"
                   >
                     山札 {run.drawPile.length}
                   </button>
@@ -2119,7 +2126,7 @@ export default function DungeonPage() {
                       setDeckTab("discard");
                       setDeckModalOpen(true);
                     }}
-                    className="border border-[#2E2822] bg-[#121016] px-2.5 py-1.5 text-[#A89F8E] hover:border-[#8A7348] hover:text-[#E3B94E] lg:px-2 lg:py-1"
+                    className="game-btn-slate cursor-pointer px-2.5 py-1.5 text-xs text-[#CFC8B8] lg:px-2.5 lg:py-1"
                   >
                     捨札 {run.discardPile.length + run.playedThisTurn.length}
                   </button>
@@ -2128,7 +2135,7 @@ export default function DungeonPage() {
                   type="button"
                   disabled={Boolean(pendingVictoryRun)}
                   onClick={handleEndTurn}
-                  className="border border-[#8A7348] bg-[#1A1620] px-5 py-2 font-serif text-xs font-bold tracking-wider text-[#ECE6D8] hover:border-[#D4AF37] hover:bg-[#272130] disabled:opacity-50"
+                  className="game-btn-slate cursor-pointer border-[#8A7348] px-5 py-2 font-serif text-xs font-extrabold tracking-wider text-[#F4D06F] disabled:opacity-50"
                 >
                   ターン終了
                 </button>
@@ -2829,6 +2836,18 @@ export default function DungeonPage() {
             <p className="text-xs text-[#A89F8E]">
               最大出力：{formatJapaneseNumber(run.maxDamageDealt).text}
             </p>
+            <div className="inline-flex items-center gap-1.5 border border-[#5A4722] bg-[#16130E] px-3 py-1 font-mono text-xs text-[#F4D06F]">
+              <Coins className="h-3.5 w-3.5 text-[#E3B94E]" />
+              <span>
+                凱旋報酬：語彙結晶 +
+                {calcRunPackPointReward(save.clearedStages, {
+                  stageId: run.stageId,
+                  cleared: true,
+                  reachedFloor: run.floor,
+                })}{" "}
+                pt（現在 {getPackPoints(save)} pt）
+              </span>
+            </div>
             <div className="grid gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
@@ -2905,7 +2924,7 @@ export default function DungeonPage() {
             <h2 className="font-serif text-2xl font-extrabold text-[#E05A47]">
               言霊霧散 — 敗北
             </h2>
-            <div className="grid grid-cols-2 gap-2 border border-[#3A332A] bg-[#0B0A0E] p-3 font-mono text-xs">
+            <div className="grid grid-cols-3 gap-2 border border-[#3A332A] bg-[#0B0A0E] p-3 font-mono text-xs">
               <div>
                 <span className="block text-[10px] text-[#8E8678]">到達階層</span>
                 <strong className="text-base text-[#ECE6D8]">第{run.floor}階</strong>
@@ -2914,6 +2933,12 @@ export default function DungeonPage() {
                 <span className="block text-[10px] text-[#8E8678]">最大一撃</span>
                 <strong className="text-base text-[#E3B94E]">
                   {formatJapaneseNumber(run.maxDamageDealt).text}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10px] text-[#8E8678]">所持 語彙結晶</span>
+                <strong className="text-base text-[#F4D06F]">
+                  {getPackPoints(save)} pt
                 </strong>
               </div>
             </div>
@@ -2964,14 +2989,23 @@ export default function DungeonPage() {
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setRun(null)}
-              className="inline-flex items-center gap-2 border border-[#8A7348] bg-[#1A1620] px-6 py-2.5 font-serif text-sm font-bold text-[#ECE6D8] hover:border-[#D4AF37]"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span>ロビーへ戻る</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <Link
+                href="/?mode=packs"
+                className="inline-flex items-center gap-2 border border-[#D4AF37] bg-[#261E0E] px-5 py-2.5 font-serif text-sm font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
+              >
+                <PackageOpen className="h-4 w-4" />
+                <span>語彙結晶でパックを引く</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setRun(null)}
+                className="inline-flex items-center gap-2 border border-[#8A7348] bg-[#1A1620] px-6 py-2.5 font-serif text-sm font-bold text-[#ECE6D8] hover:border-[#D4AF37]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>ロビーへ戻る</span>
+              </button>
+            </div>
           </div>
         )}
       </section>
