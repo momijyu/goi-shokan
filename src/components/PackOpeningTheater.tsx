@@ -201,10 +201,25 @@ export function PackOpeningTheater({
 
   if (!open) return null;
 
+  const RANK_SCORE: Record<Rank, number> = {
+    UR: 6,
+    SSR: 5,
+    SR: 4,
+    R: 3,
+    N: 2,
+    F: 1,
+  };
   const cards = result.packCards;
+  const isMultiPack = cards.length > 10;
+  const summaryCards = isMultiPack
+    ? [...cards].sort((a, b) => RANK_SCORE[b.entry.rank] - RANK_SCORE[a.entry.rank])
+    : cards;
+  const stageCards = isMultiPack
+    ? summaryCards.slice(0, 10).reverse()
+    : cards;
   const topRank = getTopRank(cards);
   const omen = getOmenTheme(topRank);
-  const currentCard = cards[activeIndex] ?? cards[0];
+  const currentCard = stageCards[activeIndex] ?? stageCards[0];
   const currentFlipped = Boolean(flippedIndices[activeIndex]);
 
   const triggerTearOpen = () => {
@@ -265,7 +280,7 @@ export function PackOpeningTheater({
       handleFlipCurrentCard();
       return;
     }
-    if (activeIndex < cards.length - 1) {
+    if (activeIndex < stageCards.length - 1) {
       setActiveIndex((idx) => idx + 1);
     } else {
       setFlippedIndices(cards.map(() => true));
@@ -626,10 +641,11 @@ export function PackOpeningTheater({
               <div className="flex w-full max-w-md items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="font-mono text-xs font-bold text-[#E3B94E]">
-                    {activeIndex + 1} / {cards.length}
+                    {activeIndex + 1} / {stageCards.length}
+                    {isMultiPack ? `（全${cards.length}枚厳選）` : ""}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {cards.map((c, idx) => {
+                    {stageCards.map((c, idx) => {
                       const done = flippedIndices[idx];
                       const active = idx === activeIndex;
                       const dotColor = done
@@ -892,7 +908,7 @@ export function PackOpeningTheater({
                                 : "タップしてめくる"}
                           </div>
                           <div className="mt-1 font-mono text-[11px] text-[#8E8677]">
-                            {activeIndex + 1} / {cards.length}
+                            {activeIndex + 1} / {stageCards.length}
                           </div>
                         </motion.div>
                       </button>
@@ -1086,7 +1102,7 @@ export function PackOpeningTheater({
                       onClick={handleAdvanceCard}
                       className="game-btn-gold cursor-pointer px-7 py-2 font-serif text-sm font-extrabold"
                     >
-                      {activeIndex < cards.length - 1
+                      {activeIndex < stageCards.length - 1
                         ? "次のカードへ"
                         : "結果一覧へ"}
                     </button>
@@ -1169,12 +1185,12 @@ export function PackOpeningTheater({
               {/* Drawn Cards Grid with Quiet Per-Card Toggle */}
               <div
                 className={
-                  cards.length <= 4
+                  summaryCards.length <= 4
                     ? "grid grid-cols-2 gap-4 sm:grid-cols-4"
                     : "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
                 }
               >
-                {cards.map((item, idx) => {
+                {summaryCards.map((item, idx) => {
                   const inPool = deckPoolTerms.includes(item.entry.term);
                   return (
                     <motion.div

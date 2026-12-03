@@ -348,6 +348,7 @@ export default function DungeonPage() {
   const [lobbyTab, setLobbyTab] = useState<"standard" | "special">("standard");
   const [combatFx, setCombatFx] = useState<CombatVisualEffect | null>(null);
   const [pendingVictoryRun, setPendingVictoryRun] = useState<RunState | null>(null);
+  const [firstBattleCoachDismissed, setFirstBattleCoachDismissed] = useState(false);
   const fxCounterRef = useRef(0);
   const enemyMotionCounterRef = useRef(0);
   const victoryTimerRef = useRef<number | null>(null);
@@ -1147,6 +1148,68 @@ export default function DungeonPage() {
       ? combatFx
       : null;
 
+  const showFirstBattleCoach =
+    hydrated &&
+    save.runHistories.length === 0 &&
+    !firstBattleCoachDismissed &&
+    run.phase === "battle" &&
+    run.floor === 1 &&
+    run.turn === 1 &&
+    !pendingVictoryRun;
+
+  const hasAffordableCard = run.hand.some(
+    (c) => !isChokerCapped && (run.energy >= getEffectiveCardCost(run, c) || hasOverclock)
+  );
+  const recommendedCardId = showFirstBattleCoach
+    ? (run.hand.find((c) => {
+        const affordable =
+          !isChokerCapped &&
+          (run.energy >= getEffectiveCardCost(run, c) || hasOverclock);
+        return (
+          affordable &&
+          (c.skillType === "mult_battle" ||
+            c.skillType === "mult_next" ||
+            c.skillType === "retrigger_next" ||
+            c.skillType === "draw" ||
+            c.skillType === "energy")
+        );
+      }) ??
+        run.hand.find(
+          (c) =>
+            !isChokerCapped &&
+            (run.energy >= getEffectiveCardCost(run, c) || hasOverclock)
+        ))?.instanceId ?? null
+    : null;
+
+  const coachHint: {
+    step: "select_card" | "press_skill" | "press_attack" | "end_turn";
+    message: string;
+  } | null = !showFirstBattleCoach
+    ? null
+    : run.attacksPlayedThisTurn >= 1 || !hasAffordableCard
+      ? {
+          step: "end_turn",
+          message: "操作バッチリ！コストが尽きたら右下の『ターン終了』を押そう",
+        }
+      : !selectedCard
+        ? {
+            step: "select_card",
+            message:
+              run.skillsPlayedThisTurn >= 1
+                ? "倍率が上がった！次の札を選んで『こうげき』しよう"
+                : "STEP 1：まずは下の光っている手札を1枚タップしよう",
+          }
+        : run.skillsPlayedThisTurn === 0 && selectedCard.rank !== "F"
+          ? {
+              step: "press_skill",
+              message: "STEP 2：先に『スキル』で倍率や手札を強化しよう！",
+            }
+          : {
+              step: "press_attack",
+              message:
+                "STEP 3：倍率が乗った『こうげき』で攻撃しよう！（防御は『ぼうぎょ』）",
+            };
+
   return (
     <div
       className={`grid grid-cols-1 gap-4 lg:grid-cols-[15rem_minmax(0,35rem)_16rem] lg:justify-center ${
@@ -1832,6 +1895,19 @@ export default function DungeonPage() {
 
             {/* Bottom Controls Group (Flows naturally below enemy/status without blank gap) */}
             <div className="shrink-0 space-y-1.5 lg:space-y-3">
+              {coachHint && (
+                <div className="flex items-center justify-between gap-2 border border-[#D4AF37] bg-[#1C160C] px-2.5 py-1.5 font-mono text-[11px] text-[#F4D06F]">
+                  <span className="font-bold">{coachHint.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFirstBattleCoachDismissed(true)}
+                    className="shrink-0 cursor-pointer text-[10px] text-[#A89F8E] underline underline-offset-2 hover:text-[#F7F3EA]"
+                  >
+                    閉じる
+                  </button>
+                </div>
+              )}
+
               {/* Mobile Fixed-Height Card Detail Slot (Above commands so buttons & hand never jump vertically) */}
               <div className="flex h-[52px] flex-col justify-center overflow-hidden border border-[#3A332A] bg-[#17141D] px-2.5 py-1 text-[11px] text-[#DCD4C2] lg:hidden">
                 {selectedCard ? (() => {
@@ -1888,21 +1964,21 @@ export default function DungeonPage() {
                           label: "こうげき",
                           icon: Sword,
                           accent:
-                            "border-[#E76557] border-b-[3px] border-b-[#6E1710] bg-gradient-to-b from-[#B93529] to-[#8F231A] text-[#FFF9F5] hover:brightness-110 active:translate-y-[1px]",
+                            "border-[#C44639] bg-[#26100E] text-[#F7ECE4] hover:border-[#E06355] hover:bg-[#381613] active:translate-y-[1px]",
                         },
                         {
                           role: "skill" as CommandRole,
                           label: "スキル",
                           icon: Sparkles,
                           accent:
-                            "border-[#F4D06F] border-b-[3px] border-b-[#8A671A] bg-gradient-to-b from-[#E5BE53] to-[#C29727] text-[#140F07] hover:brightness-105 active:translate-y-[1px]",
+                            "border-[#C8A145] bg-[#21190B] text-[#F4D06F] hover:border-[#EBD082] hover:bg-[#2F230E] active:translate-y-[1px]",
                         },
                         {
                           role: "guard" as CommandRole,
                           label: "ぼうぎょ",
                           icon: Shield,
                           accent:
-                            "border-[#69A3D9] border-b-[3px] border-b-[#1D4063] bg-gradient-to-b from-[#2E6295] to-[#1E446B] text-[#F2F8FF] hover:brightness-110 active:translate-y-[1px]",
+                            "border-[#4B82B8] bg-[#101924] text-[#D2E7FB] hover:border-[#6FA4D9] hover:bg-[#162333] active:translate-y-[1px]",
                         },
                       ] as const
                     ).map((cmd) => {
@@ -1967,15 +2043,23 @@ export default function DungeonPage() {
                         }
                       }
 
+                      const isCoachHighlighted =
+                        (coachHint?.step === "press_skill" && cmd.role === "skill") ||
+                        (coachHint?.step === "press_attack" && cmd.role === "attack");
+
                       return (
                         <button
                           key={cmd.role}
                           type="button"
                           disabled={!affordable}
                           onClick={() => handlePlayCommand(cmd.role)}
-                          className={`flex flex-col items-center justify-center gap-0.5 rounded-md border py-1.5 font-serif transition-all lg:py-2 ${
+                          className={`flex flex-col items-center justify-center gap-0.5 border py-1.5 font-serif transition-all lg:py-2 ${
                             affordable
-                              ? `${cmd.accent} cursor-pointer`
+                              ? `${cmd.accent} cursor-pointer ${
+                                  isCoachHighlighted
+                                    ? "border-[#F4D06F] shadow-[0_0_0_1px_#F4D06F,0_0_14px_rgba(244,208,111,0.34)]"
+                                    : ""
+                                }`
                               : "cursor-not-allowed border-[#2A241E] bg-[#121016] text-[#5C564C]"
                           }`}
                         >
@@ -2038,6 +2122,9 @@ export default function DungeonPage() {
                       const cost = getEffectiveCardCost(run, card);
                       const canAfford = !isChokerCapped && (run.energy >= cost || hasOverclock);
                       const isSelected = selectedCardId === card.instanceId;
+                      const coachCardHighlight =
+                        coachHint?.step === "select_card" &&
+                        recommendedCardId === card.instanceId;
                       return (
                         <motion.div
                           key={card.instanceId}
@@ -2061,7 +2148,11 @@ export default function DungeonPage() {
                             compact
                             mini
                             disableLift
-                            className={cardClass}
+                            className={`${cardClass} ${
+                              coachCardHighlight
+                                ? "outline-2 outline-[#F4D06F] outline-offset-1"
+                                : ""
+                            }`}
                             onClick={() =>
                               setSelectedCardId((prev) =>
                                 prev === card.instanceId ? null : card.instanceId
@@ -2087,6 +2178,9 @@ export default function DungeonPage() {
                 {run.hand.map((card) => {
                   const cost = getEffectiveCardCost(run, card);
                   const canAfford = !isChokerCapped && (run.energy >= cost || hasOverclock);
+                  const coachCardHighlight =
+                    coachHint?.step === "select_card" &&
+                    recommendedCardId === card.instanceId;
                   return (
                     <WordCard
                       key={card.instanceId}
@@ -2097,6 +2191,11 @@ export default function DungeonPage() {
                       disabled={!canAfford}
                       isTemporaryTrial={card.isTemporaryTrial}
                       compact
+                      className={
+                        coachCardHighlight
+                          ? "outline-2 outline-[#F4D06F] outline-offset-1"
+                          : ""
+                      }
                       onClick={() =>
                         setSelectedCardId((prev) =>
                           prev === card.instanceId ? null : card.instanceId
@@ -2135,7 +2234,11 @@ export default function DungeonPage() {
                   type="button"
                   disabled={Boolean(pendingVictoryRun)}
                   onClick={handleEndTurn}
-                  className="game-btn-slate cursor-pointer border-[#8A7348] px-5 py-2 font-serif text-xs font-extrabold tracking-wider text-[#F4D06F] disabled:opacity-50"
+                  className={`game-btn-slate cursor-pointer border-[#8A7348] px-5 py-2 font-serif text-xs font-extrabold tracking-wider text-[#F4D06F] disabled:opacity-50 ${
+                    coachHint?.step === "end_turn"
+                      ? "border-[#F4D06F] shadow-[0_0_0_1px_#F4D06F,0_0_12px_rgba(244,208,111,0.34)]"
+                      : ""
+                  }`}
                 >
                   ターン終了
                 </button>

@@ -69,7 +69,7 @@ export function createInitialSaveData(): PlayerSaveData {
   };
 }
 
-export const INITIAL_PACK_POINTS = 150;
+export const INITIAL_PACK_POINTS = 1000;
 
 export function getPackPoints(data: Pick<PlayerSaveData, "packPoints">): number {
   return typeof data.packPoints === "number" && Number.isFinite(data.packPoints)
@@ -547,17 +547,22 @@ export function applyMiningPackToSave(
 export function applyRandomPackToSave(
   current: PlayerSaveData,
   pack: MinedCardResult[],
-  options: { useFreeDaily: boolean; pointCost: number }
+  options: { useFreeDaily: boolean; pointCost: number; packCount?: number }
 ): {
   ok: boolean;
   next: PlayerSaveData;
   newTerms: string[];
   upgradedTerms: string[];
 } {
+  const packCount = Math.max(1, Math.floor(options.packCount ?? 1));
   const todayKey = getTodayJstDateKey();
   const currentPts = getPackPoints(current);
-  const canUseFree = options.useFreeDaily && hasDailyFreePackAvailable(current, todayKey);
-  if (!canUseFree && currentPts < options.pointCost) {
+  const canUseFree =
+    packCount === 1 &&
+    options.useFreeDaily &&
+    hasDailyFreePackAvailable(current, todayKey);
+  const totalCost = canUseFree ? 0 : options.pointCost * packCount;
+  if (!canUseFree && currentPts < totalCost) {
     return { ok: false, next: current, newTerms: [], upgradedTerms: [] };
   }
 
@@ -571,9 +576,9 @@ export function applyRandomPackToSave(
   const updated: PlayerSaveData = {
     ...current,
     ownedWords: nextOwned,
-    packPoints: canUseFree ? currentPts : Math.max(0, currentPts - options.pointCost),
+    packPoints: canUseFree ? currentPts : Math.max(0, currentPts - totalCost),
     lastFreePackDate: canUseFree ? todayKey : current.lastFreePackDate ?? null,
-    totalPacksOpened: (current.totalPacksOpened ?? 0) + 1,
+    totalPacksOpened: (current.totalPacksOpened ?? 0) + packCount,
   };
   updated.unlockedAchievements = checkCollectionAchievements(updated);
   saveSaveData(updated);

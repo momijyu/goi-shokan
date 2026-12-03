@@ -39,6 +39,7 @@ import {
 } from "@/lib/soundFx";
 import {
   createInitialSaveData,
+  hasDailyFreePackAvailable,
   loadSaveData,
   resetAllSaveData,
   saveSaveData,
@@ -157,12 +158,12 @@ export function GameShell({ children }: { children: React.ReactNode }) {
 
   const isTutorialOpen = manualTutorialOpen || (hydrated && !save.tutorialDismissed);
 
-  const handleDismissTutorial = () => {
+  const handleDismissTutorial = (options?: { skipNamePrompt?: boolean }) => {
     const isInitialTutorial = !save.tutorialDismissed;
     setManualTutorialOpen(false);
     if (isInitialTutorial) {
       setSave({ ...save, tutorialDismissed: true });
-      if (save.guestName === "名無しの召喚士") {
+      if (!options?.skipNamePrompt && save.guestName === "名無しの召喚士") {
         if (nameSetupTimerRef.current !== null) {
           window.clearTimeout(nameSetupTimerRef.current);
         }
@@ -246,7 +247,7 @@ export function GameShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             {/* PC Top Nav */}
-            <nav className="hidden shrink-0 items-center gap-1.5 md:flex">
+            <nav className="hidden shrink-0 items-center gap-1 md:flex">
               {NAV_ITEMS.map((item) => {
                 const active = pathname === item.href;
                 const Icon = item.icon;
@@ -254,10 +255,10 @@ export function GameShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-bold transition-all ${
+                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 font-serif text-xs font-bold tracking-wide transition-colors ${
                       active
-                        ? "border border-[#D4AF37] border-b-2 border-b-[#8A671A] bg-[#261E0E] text-[#F4D06F]"
-                        : "border border-[#2E2838] border-b-2 border-b-[#1D1924] bg-[#191622] text-[#CFC8B8] hover:border-[#8A7348] hover:text-[#F7F3EA]"
+                        ? "game-btn-gold text-[#F4D06F]"
+                        : "border border-transparent text-[#9E9585] hover:border-[#332D3B] hover:bg-[#141219] hover:text-[#F2ECE0]"
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -477,7 +478,11 @@ export function GameShell({ children }: { children: React.ReactNode }) {
           </nav>
         )}
       </div>
-      <TutorialDialog open={isTutorialOpen} onDismiss={handleDismissTutorial} />
+      <TutorialDialog
+        open={isTutorialOpen}
+        dailyFreeAvailable={hydrated ? hasDailyFreePackAvailable(save) : false}
+        onDismiss={handleDismissTutorial}
+      />
     </SaveContext.Provider>
   );
 }

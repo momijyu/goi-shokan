@@ -265,3 +265,43 @@ export function drawRandomPack(
 
   return { pack, packCards, attributeCounts };
 }
+
+export function drawMultiPack(
+  packId: string,
+  ownedWords: Record<string, OwnedWord>,
+  packCount = 10
+): {
+  pack: PackCatalogEntry;
+  packCards: MinedCardResult[];
+  attributeCounts: Record<Attribute, number>;
+  packCount: number;
+} {
+  const count = Math.max(1, Math.floor(packCount));
+  const pack = getPackCatalogEntry(packId);
+  const simulatedOwned: Record<string, OwnedWord> = { ...ownedWords };
+  const allCards: MinedCardResult[] = [];
+  const attributeCounts: Record<Attribute, number> = {
+    emotion: 0,
+    logic: 0,
+    sense: 0,
+    matter: 0,
+  };
+
+  for (let i = 0; i < count; i++) {
+    const single = drawRandomPack(packId, simulatedOwned);
+    for (const card of single.packCards) {
+      allCards.push(card);
+      attributeCounts[card.entry.attribute] += 1;
+      if (!simulatedOwned[card.entry.term]) {
+        simulatedOwned[card.entry.term] = {
+          ...card.entry,
+          obtainCount: 1,
+          firstSnippet: card.snippet,
+          firstDiscoveredAt: "2026-01-01T00:00:00.000Z",
+        };
+      }
+    }
+  }
+
+  return { pack, packCards: allCards, attributeCounts, packCount: count };
+}
