@@ -125,6 +125,77 @@
   background-size: 24px 24px;
 }
 
+/* Dark obsidian / lacquer game plaques matching 0px Hanafuda aesthetic */
+.game-btn-gold {
+  border-radius: 0px;
+  border: 1px solid #c8a145;
+  background-color: #21190b;
+  color: #f4d06f;
+  box-shadow: inset 0 0 0 1px rgba(244, 208, 111, 0.14);
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease;
+}
+.game-btn-gold:hover:not(:disabled) {
+  background-color: #2f230e;
+  border-color: #ebd082;
+  box-shadow: inset 0 0 0 1px rgba(244, 208, 111, 0.28);
+}
+.game-btn-gold:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.game-btn-crimson {
+  border-radius: 0px;
+  border: 1px solid #c44639;
+  background-color: #26100e;
+  color: #f7ece4;
+  box-shadow: inset 0 0 0 1px rgba(224, 90, 71, 0.15);
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease;
+}
+.game-btn-crimson:hover:not(:disabled) {
+  background-color: #381613;
+  border-color: #e06355;
+  box-shadow: inset 0 0 0 1px rgba(224, 90, 71, 0.28);
+}
+.game-btn-crimson:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.game-btn-emerald {
+  border-radius: 0px;
+  border: 1px solid #3b7c5e;
+  background-color: #0f2119;
+  color: #b4e8cd;
+  box-shadow: inset 0 0 0 1px rgba(110, 231, 183, 0.12);
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+.game-btn-emerald:hover:not(:disabled) {
+  background-color: #163024;
+  border-color: #529e7a;
+}
+.game-btn-emerald:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.game-btn-slate {
+  border-radius: 0px;
+  border: 1px solid #332d3b;
+  background-color: #141219;
+  color: #ddd6c5;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+.game-btn-slate:hover:not(:disabled) {
+  border-color: #7e6a44;
+  background-color: #1d1a24;
+}
+.game-btn-slate:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.game-stat-pill {
+  border-radius: 0px;
+  background-color: #0e0c12;
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;

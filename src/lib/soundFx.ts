@@ -129,6 +129,50 @@ export function playMiningStartSound(): void {
   }
 }
 
+export function playPackTearSound(topRank: Rank): void {
+  if (isSoundMuted()) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    playNoiseBurst(ctx, 0.16, 0.1, topRank === "UR" ? 3000 : 2200, 0);
+    playTone(ctx, 280, 740, 0.18, "triangle", 0.08, 0.02);
+    if (topRank === "UR" || topRank === "SSR") {
+      playTone(ctx, 660, 1320, 0.28, "sine", 0.09, 0.08);
+    }
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+export function playCardFlipSound(rank: Rank): void {
+  if (isSoundMuted()) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    if (rank === "UR") {
+      playNoiseBurst(ctx, 0.18, 0.11, 2800, 0);
+      playTone(ctx, 220, 110, 0.35, "sawtooth", 0.08, 0);
+      playTone(ctx, 523.25, 1046.5, 0.34, "triangle", 0.1, 0.03);
+      playTone(ctx, 783.99, 1567.98, 0.38, "sine", 0.09, 0.1);
+      playTone(ctx, 1046.5, 2093, 0.44, "sine", 0.08, 0.18);
+    } else if (rank === "SSR") {
+      playNoiseBurst(ctx, 0.14, 0.08, 3200, 0);
+      playTone(ctx, 440, 880, 0.24, "triangle", 0.09, 0);
+      playTone(ctx, 554.37, 1108.73, 0.28, "triangle", 0.08, 0.05);
+      playTone(ctx, 659.25, 1318.5, 0.32, "sine", 0.09, 0.11);
+      playTone(ctx, 880, 1760, 0.38, "sine", 0.08, 0.17);
+    } else if (rank === "F") {
+      playTone(ctx, 190, 105, 0.16, "sawtooth", 0.06, 0);
+    } else if (rank === "SR") {
+      playTone(ctx, 440, 659.25, 0.16, "triangle", 0.06, 0);
+    } else {
+      playTone(ctx, 340, 480, 0.11, "sine", 0.05, 0);
+    }
+  } catch {
+    // Ignore audio errors
+  }
+}
+
 export function playMiningRevealSound(topRank: Rank): void {
   if (isSoundMuted()) return;
   try {

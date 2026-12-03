@@ -246,7 +246,7 @@ export function GameShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             {/* PC Top Nav */}
-            <nav className="hidden shrink-0 items-center gap-1 md:flex">
+            <nav className="hidden shrink-0 items-center gap-1.5 md:flex">
               {NAV_ITEMS.map((item) => {
                 const active = pathname === item.href;
                 const Icon = item.icon;
@@ -254,10 +254,10 @@ export function GameShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-bold transition-all ${
                       active
-                        ? "border-[#8A7348] bg-[#1B1720] text-[#E3B94E]"
-                        : "border-transparent text-[#A89F8E] hover:border-[#2E2822] hover:bg-[#141218] hover:text-[#ECE6D8]"
+                        ? "border border-[#D4AF37] border-b-2 border-b-[#8A671A] bg-[#261E0E] text-[#F4D06F]"
+                        : "border border-[#2E2838] border-b-2 border-b-[#1D1924] bg-[#191622] text-[#CFC8B8] hover:border-[#8A7348] hover:text-[#F7F3EA]"
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -269,7 +269,7 @@ export function GameShell({ children }: { children: React.ReactNode }) {
 
             {/* Right Status + Help + Guest/Account Modal */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <div className="hidden shrink-0 items-center gap-2.5 whitespace-nowrap border border-[#2A241E] bg-[#121016] px-2.5 py-1 font-mono text-[11px] sm:flex">
+              <div className="game-stat-pill hidden shrink-0 items-center gap-2.5 whitespace-nowrap px-2.5 py-1 font-mono text-[11px] sm:flex">
                 <span className="text-[#968E7E]">
                   語彙 <strong className="text-[#ECE6D8]">{ownedCount}</strong>
                 </span>
@@ -285,7 +285,7 @@ export function GameShell({ children }: { children: React.ReactNode }) {
                 onClick={() => toggleSoundMuted()}
                 aria-label={soundMuted ? "効果音をオンにする" : "効果音をミュートする"}
                 title={soundMuted ? "効果音 OFF" : "効果音 ON"}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap border border-[#3A332A] bg-[#141218] px-2 py-1.5 text-xs text-[#CFC8B8] transition-colors hover:border-[#8A7348] hover:text-[#E3B94E]"
+                className="game-btn-slate flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap px-2.5 py-1.5 text-xs"
               >
                 {hydrated && soundMuted ? (
                   <VolumeX className="h-3.5 w-3.5 shrink-0 text-[#8E8678]" />
@@ -301,10 +301,10 @@ export function GameShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setManualTutorialOpen(true)}
                 aria-label="遊び方ガイドを開く"
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap border border-[#3A332A] bg-[#141218] px-2 py-1.5 text-xs text-[#E3B94E] transition-colors hover:border-[#8A7348] hover:bg-[#1E1912]"
+                className="game-btn-slate flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap px-2.5 py-1.5 text-xs font-bold text-[#F4D06F]"
               >
                 <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden font-medium sm:inline">遊び方</span>
+                <span className="hidden sm:inline">遊び方</span>
               </button>
 
               <Dialog open={accountDialogOpen} onOpenChange={handleOpenAccount}>
@@ -313,7 +313,7 @@ export function GameShell({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       title="召喚士名を変更"
-                      className="flex shrink-0 items-center gap-1.5 whitespace-nowrap border border-[#3A332A] bg-[#141218] px-2.5 py-1.5 text-xs text-[#CFC8B8] transition-colors hover:border-[#8A7348] hover:text-[#ECE6D8]"
+                      className="game-btn-slate flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-xs"
                     />
                   }
                 >

@@ -334,6 +334,9 @@ export interface PlayerSaveData {
   bestRunRecords?: Record<string, RunHistoryEntry>;
   bestDamage: number;
   totalSummons: number;
+  packPoints?: number;
+  lastFreePackDate?: string | null;
+  totalPacksOpened?: number;
   recentTextHashes?: string[];
   tutorialDismissed?: boolean;
 }
