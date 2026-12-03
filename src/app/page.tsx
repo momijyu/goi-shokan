@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence } from "framer-motion";
 import { Loader2, X } from "lucide-react";
@@ -16,6 +16,7 @@ import {
   type MinedCardResult,
 } from "@/lib/analyzer";
 import {
+  drawMultiPack,
   drawRandomPack,
   getPackCatalogEntry,
   PACK_CATALOG,
@@ -62,14 +63,15 @@ interface RevealPackMeta {
   subtitle: string;
   accentColor: string;
   earnedPackPoints: number;
+  packCount?: number;
 }
 
 export default function SummonHallPage() {
   const { save, hydrated, setSave, openTutorial, openAccountModal } =
     useSaveData();
-  const [summonTabOverride, setSummonTab] = useState<"mining" | "packs" | null>(
-    null
-  );
+  const [summonTabOverride, setSummonTab] = useState<
+    "mining" | "packs" | "packs10" | null
+  >(null);
   const [highlightedPackOverride, setHighlightedPackId] = useState<string | null>(
     null
   );
@@ -79,7 +81,11 @@ export default function SummonHallPage() {
       : null;
   const summonTab =
     summonTabOverride ??
-    (urlSearchParams?.get("mode") === "packs" ? "packs" : "mining");
+    (urlSearchParams?.get("mode") === "packs10"
+      ? "packs10"
+      : urlSearchParams?.get("mode") === "packs"
+        ? "packs"
+        : "mining");
   const highlightedPackId =
     highlightedPackOverride ??
     (urlSearchParams?.get("pack")
@@ -106,6 +112,15 @@ export default function SummonHallPage() {
 
   const packPoints = hydrated ? getPackPoints(save) : 0;
   const dailyFreeAvailable = hydrated ? hasDailyFreePackAvailable(save) : false;
+
+  useEffect(() => {
+    const onOpenPackTab = () => {
+      setSummonTab("packs");
+      setErrorMsg(null);
+    };
+    window.addEventListener("goi-open-pack-tab", onOpenPackTab);
+    return () => window.removeEventListener("goi-open-pack-tab", onOpenPackTab);
+  }, []);
 
   const handleMine = async () => {
     if (loading) return;
@@ -169,13 +184,15 @@ export default function SummonHallPage() {
     }
   };
 
-  const handleOpenThemePack = (packId: string) => {
+  const handleOpenThemePack = (packId: string, requestedCount?: 1 | 10) => {
     if (loading) return;
     const entry = getPackCatalogEntry(packId);
-    const useFreeDaily = entry.allowFreeDaily && dailyFreeAvailable;
-    if (!useFreeDaily && packPoints < entry.costPoints) {
+    const count: 1 | 10 = requestedCount ?? (summonTab === "packs10" ? 10 : 1);
+    const useFreeDaily = count === 1 && entry.allowFreeDaily && dailyFreeAvailable;
+    const totalCost = useFreeDaily ? 0 : entry.costPoints * count;
+    if (!useFreeDaily && packPoints < totalCost) {
       setErrorMsg(
-        `語彙結晶が不足しています（必要: ${entry.costPoints}pt / 所持: ${packPoints}pt）。迷宮挑戦や新規語彙採掘で貯まります。`
+        `語彙結晶が不足しています（必要: ${totalCost}pt / 所持: ${packPoints}pt）。迷宮挑戦や新規語彙採掘で貯まります。`
       );
       return;
     }
@@ -184,10 +201,14 @@ export default function SummonHallPage() {
     setDuplicateNotice(false);
     setHighlightedPackId(entry.id);
 
-    const drawn = drawRandomPack(entry.id, save.ownedWords);
+    const drawn =
+      count > 1
+        ? drawMultiPack(entry.id, save.ownedWords, count)
+        : drawRandomPack(entry.id, save.ownedWords);
     const applied = applyRandomPackToSave(save, drawn.packCards, {
       useFreeDaily,
       pointCost: entry.costPoints,
+      packCount: count,
     });
     if (!applied.ok) return;
 
@@ -204,10 +225,14 @@ export default function SummonHallPage() {
     setRevealMeta({
       packId: entry.id,
       source: "pack",
-      title: entry.name,
-      subtitle: entry.subtitle,
+      title: count > 1 ? `${entry.name}（${count}連）` : entry.name,
+      subtitle:
+        count > 1
+          ? `${count}パック・合計${drawn.packCards.length}枚`
+          : entry.subtitle,
       accentColor: entry.accentColor,
       earnedPackPoints: 0,
+      packCount: count,
     });
     setRevealSeq((n) => n + 1);
     setTheaterOpen(true);
@@ -242,9 +267,11 @@ export default function SummonHallPage() {
     revealMeta?.source === "pack"
       ? getPackCatalogEntry(revealMeta.packId)
       : null;
-  const canDrawAgain = Boolean(
-    currentPackCatalog && packPoints >= currentPackCatalog.costPoints
-  );
+  const activePackRepeatCount: 1 | 10 = revealMeta?.packCount === 10 ? 10 : 1;
+  const repeatCost = currentPackCatalog
+    ? currentPackCatalog.costPoints * activePackRepeatCount
+    : 0;
+  const canDrawAgain = Boolean(currentPackCatalog && packPoints >= repeatCost);
 
   return (
     <div className="space-y-6">
@@ -336,6 +363,21 @@ export default function SummonHallPage() {
               無料
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSummonTab("packs10");
+            setErrorMsg(null);
+          }}
+          className={`relative -mb-px cursor-pointer border-b-2 pb-2.5 font-serif text-sm font-extrabold tracking-wide transition-colors ${
+            summonTab === "packs10"
+              ? "border-[#D4AF37] text-[#F4D06F]"
+              : "border-transparent text-[#8E8677] hover:text-[#EAE2D3]"
+          }`}
+        >
+          10連パック棚
         </button>
       </div>
 
@@ -429,30 +471,39 @@ export default function SummonHallPage() {
           </div>
 
           {errorMsg && (
-            <p className="mt-3 rounded-md border border-[#5C3530] bg-[#261A19] px-3 py-2 text-xs text-[#E05A47]">
+            <p className="mt-3 border border-[#5C3530] bg-[#261A19] px-3 py-2 text-xs text-[#E05A47]">
               {errorMsg}
             </p>
           )}
         </section>
-      ) : (
+      ) : (() => {
+        const isTenPullShelf = summonTab === "packs10";
+        const shelfPackCount: 1 | 10 = isTenPullShelf ? 10 : 1;
+        return (
         <section className="space-y-4">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
               <h2 className="font-serif text-lg font-extrabold text-[#F7F3EA]">
-                言霊パック棚（1パック4枚入り）
+                {isTenPullShelf
+                  ? "10連言霊パック棚（10パック＝40枚）"
+                  : "言霊パック棚（1パック4枚入り）"}
               </h2>
               <p className="mt-0.5 text-xs text-[#9E9585]">
-                パックを選ぶとそのまま開封シアターへ移ります。結晶は迷宮挑戦や新規語彙採掘で獲得できます。
+                {isTenPullShelf
+                  ? "選んだテーマを10パックまとめて開封します（上位10枚をハイライト演出・全40枚獲得）。"
+                  : "パックを選ぶとそのまま開封シアターへ移ります。結晶は迷宮挑戦や新規語彙採掘で獲得できます。"}
               </p>
             </div>
             <div className="shrink-0 font-mono text-xs text-[#F4D06F]">
               所持結晶：{packPoints} pt
-              {dailyFreeAvailable ? "（本日無料枠あり）" : ""}
+              {dailyFreeAvailable && !isTenPullShelf
+                ? "（本日無料枠あり）"
+                : ""}
             </div>
           </div>
 
           {errorMsg && (
-            <p className="rounded-md border border-[#5C3530] bg-[#261A19] px-3 py-2 text-xs text-[#E05A47]">
+            <p className="border border-[#5C3530] bg-[#261A19] px-3 py-2 text-xs text-[#E05A47]">
               {errorMsg}
             </p>
           )}
@@ -463,16 +514,18 @@ export default function SummonHallPage() {
               const collected = pack.terms.filter((t) =>
                 Boolean(save.ownedWords[t])
               ).length;
-              const isFree = pack.allowFreeDaily && dailyFreeAvailable;
-              const affordable = isFree || packPoints >= pack.costPoints;
+              const isFree =
+                !isTenPullShelf && pack.allowFreeDaily && dailyFreeAvailable;
+              const neededPoints = pack.costPoints * shelfPackCount;
+              const affordable = isFree || packPoints >= neededPoints;
               const isFocused = highlightedPackId === pack.id;
 
               return (
                 <button
-                  key={pack.id}
+                  key={`${summonTab}_${pack.id}`}
                   type="button"
                   disabled={!affordable}
-                  onClick={() => handleOpenThemePack(pack.id)}
+                  onClick={() => handleOpenThemePack(pack.id, shelfPackCount)}
                   className={`group flex flex-col items-center gap-2 text-center transition-transform ${
                     affordable
                       ? "cursor-pointer hover:-translate-y-1"
@@ -491,8 +544,12 @@ export default function SummonHallPage() {
                       packId={pack.id}
                       title={pack.name}
                       subtitle={pack.subtitle}
-                      badgeText={pack.badgeLabel}
-                      cardCount={4}
+                      badgeText={
+                        isTenPullShelf
+                          ? `10連・${pack.badgeLabel}`
+                          : pack.badgeLabel
+                      }
+                      cardCount={4 * shelfPackCount}
                       accentColor={pack.accentColor}
                       isFree={isFree}
                       progressText={`${collected}/${pack.terms.length}`}
@@ -511,20 +568,25 @@ export default function SummonHallPage() {
                   >
                     {isFree
                       ? "本日無料で開封"
-                      : affordable
-                        ? `${pack.costPoints} pt で開封`
-                        : `${pack.costPoints} pt（不足）`}
+                      : isTenPullShelf
+                        ? affordable
+                          ? `${neededPoints} pt で10連`
+                          : `${neededPoints} pt（不足）`
+                        : affordable
+                          ? `${neededPoints} pt で開封`
+                          : `${neededPoints} pt（不足）`}
                   </span>
                 </button>
               );
             })}
           </div>
         </section>
-      )}
+        );
+      })()}
 
       {/* Compact Re-open Strip if Theater was closed */}
       {result && !theaterOpen && !showCeremony && (
-        <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#4A3E2A] bg-[#131018] px-4 py-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col justify-between gap-3 border border-[#4A3E2A] bg-[#131018] px-4 py-3 sm:flex-row sm:items-center">
           <div className="min-w-0 space-y-0.5">
             <div className="font-serif text-sm font-bold text-[#F4D06F]">
               直前の開封：{revealMeta?.title ?? "召喚パック"}（{result.packCards.length}枚）
@@ -577,7 +639,9 @@ export default function SummonHallPage() {
           canDrawAgain={canDrawAgain}
           drawAgainLabel={
             currentPackCatalog
-              ? `もう一度引く（${currentPackCatalog.costPoints}pt）`
+              ? activePackRepeatCount === 10
+                ? `もう一度10連（${repeatCost}pt）`
+                : `もう一度引く（${repeatCost}pt）`
               : undefined
           }
           onTearOpen={handleTearPackOpen}
@@ -587,7 +651,7 @@ export default function SummonHallPage() {
           onInspectCard={(card) => setSelectedCard(card)}
           onDrawAgain={
             currentPackCatalog
-              ? () => handleOpenThemePack(currentPackCatalog.id)
+              ? () => handleOpenThemePack(currentPackCatalog.id, activePackRepeatCount)
               : undefined
           }
         />

@@ -55,6 +55,9 @@
   * {
     @apply border-border outline-ring/50;
   }
+  *:focus:not(:focus-visible) {
+    outline: none;
+  }
   html {
     background-color: #0b0a0e;
     color: #ece6d8;
