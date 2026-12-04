@@ -13,9 +13,11 @@ import { getRunRankingBucketKey } from "@/lib/rankings";
 import {
   formatSkillDescription,
   type DeckPreset,
+  type EncounteredWordEntry,
   type OwnedWord,
   type PlayerSaveData,
   type RunHistoryEntry,
+  type WordMasterEntry,
 } from "@/types/game";
 
 export const STORAGE_KEY = "goi_shokan_save_v1";
@@ -49,6 +51,7 @@ export function createInitialSaveData(): PlayerSaveData {
   return {
     guestName: "名無しの召喚士",
     ownedWords: buildDefaultOwnedWords(),
+    encounteredWords: {},
     deckPoolTerms: [...INITIAL_POOL_TERMS],
     aceTerm: "示唆",
     deckPresets: [],
@@ -95,7 +98,7 @@ export function calcRunPackPointReward(
   return floorPts + clearPts + firstClearPts;
 }
 
-function hasValidCardStats(word: Partial<OwnedWord>): boolean {
+function hasValidCardStats(word: Partial<WordMasterEntry>): boolean {
   return (
     typeof word.rank === "string" &&
     typeof word.attribute === "string" &&
@@ -111,50 +114,85 @@ function hasValidCardStats(word: Partial<OwnedWord>): boolean {
   );
 }
 
+function normalizeStoredWordEntry<T extends WordMasterEntry>(key: string, word: T): T {
+  const master = getWordMaster(key);
+  let synced: T = master ? { ...word, ...master } : { ...word };
+  if (!master && synced.rank !== "F" && !hasValidCardStats(synced)) {
+    const kDiff = evaluateKanjiDifficulty(synced.term);
+    const inferredWordType =
+      synced.rank === "UR" &&
+      /^[\u4e00-\u9faf]+$/.test(synced.term) &&
+      (kDiff.nonJoyoCount >= 2 ||
+        kDiff.kanjiCount >= 4 ||
+        (kDiff.nonJoyoCount === 1 && kDiff.kanjiCount >= 2))
+        ? "UNKNOWN"
+        : "KNOWN";
+    synced = {
+      ...synced,
+      ...createProceduralCard(
+        synced.term,
+        synced.reading,
+        synced.pos,
+        "",
+        inferredWordType
+      ),
+    };
+  }
+  const wasLegacySquare = (synced.skillType as string) === "square_mult";
+  if (wasLegacySquare) {
+    synced.skillType = "mult_next";
+    synced.skillPower = 2.2;
+  }
+  if (master || synced.rank !== "F" || !synced.skillDesc || wasLegacySquare) {
+    synced.skillDesc = formatSkillDescription(
+      synced.skillType,
+      synced.skillPower,
+      synced.subSkill
+    );
+  }
+  return synced;
+}
+
 function clampOwnedWords(
   owned: Record<string, OwnedWord>
 ): Record<string, OwnedWord> {
   const result: Record<string, OwnedWord> = {};
   for (const [key, word] of Object.entries(owned)) {
-    const master = getWordMaster(key);
-    let synced = master ? { ...word, ...master } : { ...word };
-    if (!master && synced.rank !== "F" && !hasValidCardStats(synced)) {
-      const kDiff = evaluateKanjiDifficulty(synced.term);
-      const inferredWordType =
-        synced.rank === "UR" &&
-        /^[\u4e00-\u9faf]+$/.test(synced.term) &&
-        (kDiff.nonJoyoCount >= 2 ||
-          kDiff.kanjiCount >= 4 ||
-          (kDiff.nonJoyoCount === 1 && kDiff.kanjiCount >= 2))
-          ? "UNKNOWN"
-          : "KNOWN";
-      synced = {
-        ...synced,
-        ...createProceduralCard(
-          synced.term,
-          synced.reading,
-          synced.pos,
-          "",
-          inferredWordType
-        ),
-      };
-    }
-    // Migrate any legacy square_mult saved in localStorage
-    const wasLegacySquare = (synced.skillType as string) === "square_mult";
-    if (wasLegacySquare) {
-      synced.skillType = "mult_next";
-      synced.skillPower = 2.2;
-    }
-    if (master || synced.rank !== "F" || !synced.skillDesc || wasLegacySquare) {
-      synced.skillDesc = formatSkillDescription(
-        synced.skillType,
-        synced.skillPower,
-        synced.subSkill
-      );
-    }
+    if (!word || typeof word.term !== "string") continue;
+    const synced = normalizeStoredWordEntry(key, word);
     result[key] = {
       ...synced,
-      obtainCount: Math.max(1, word.obtainCount),
+      obtainCount: Math.max(1, word.obtainCount || 1),
+    };
+  }
+  return result;
+}
+
+function clampEncounteredWords(
+  encountered: Record<string, EncounteredWordEntry>
+): Record<string, EncounteredWordEntry> {
+  const result: Record<string, EncounteredWordEntry> = {};
+  const fallbackNow = new Date().toISOString();
+  for (const [key, word] of Object.entries(encountered)) {
+    if (!word || typeof word.term !== "string" || !word.term.trim()) continue;
+    const synced = normalizeStoredWordEntry(key, word);
+    result[key] = {
+      ...synced,
+      encounterCount: Math.max(
+        1,
+        typeof word.encounterCount === "number" && Number.isFinite(word.encounterCount)
+          ? Math.floor(word.encounterCount)
+          : 1
+      ),
+      firstEncounteredAt:
+        typeof word.firstEncounteredAt === "string"
+          ? word.firstEncounteredAt
+          : fallbackNow,
+      lastEncounteredAt:
+        typeof word.lastEncounteredAt === "string"
+          ? word.lastEncounteredAt
+          : fallbackNow,
+      lastRunId: typeof word.lastRunId === "string" ? word.lastRunId : undefined,
     };
   }
   return result;
@@ -213,6 +251,12 @@ export function loadSaveData(): PlayerSaveData {
       ...defaults.ownedWords,
       ...(parsed.ownedWords ?? {}),
     });
+    const encounteredWords =
+      parsed.encounteredWords &&
+      typeof parsed.encounteredWords === "object" &&
+      !Array.isArray(parsed.encounteredWords)
+        ? clampEncounteredWords(parsed.encounteredWords)
+        : {};
     const safePresets = Array.isArray(parsed.deckPresets)
       ? parsed.deckPresets
           .filter(
@@ -275,6 +319,7 @@ export function loadSaveData(): PlayerSaveData {
       runHistories: safeHistories,
       bestRunRecords: mergedBestRecords,
       ownedWords,
+      encounteredWords,
       deckPoolTerms: validPool,
       aceTerm: validAceTerm,
       deckPresets: safePresets,
@@ -788,6 +833,65 @@ export function recordRunResultInSave(
   };
 
   next.unlockedAchievements = checkCollectionAchievements(next);
+  saveSaveData(next);
+  return next;
+}
+
+export function recordEncounteredWordsInSave(
+  current: PlayerSaveData,
+  entries: WordMasterEntry[],
+  runId: string
+): PlayerSaveData {
+  if (!runId || entries.length === 0) return current;
+  const existingMap = current.encounteredWords ?? {};
+  let changed = false;
+  const nextMap: Record<string, EncounteredWordEntry> = { ...existingMap };
+  const now = new Date().toISOString();
+
+  for (const entry of entries) {
+    if (!entry || !entry.term) continue;
+    const prev = nextMap[entry.term];
+    if (prev && prev.lastRunId === runId) continue;
+
+    const baseMaster: WordMasterEntry = {
+      term: entry.term,
+      reading: entry.reading,
+      pos: entry.pos,
+      rank: entry.rank,
+      attribute: entry.attribute,
+      cost: entry.cost,
+      baseAtk: entry.baseAtk,
+      baseDef: entry.baseDef,
+      skillType: entry.skillType,
+      skillPower: entry.skillPower,
+      skillDesc: entry.skillDesc,
+      subSkill: entry.subSkill,
+      themePack: entry.themePack,
+    };
+
+    nextMap[entry.term] = prev
+      ? {
+          ...prev,
+          ...baseMaster,
+          encounterCount: prev.encounterCount + 1,
+          lastEncounteredAt: now,
+          lastRunId: runId,
+        }
+      : {
+          ...baseMaster,
+          encounterCount: 1,
+          firstEncounteredAt: now,
+          lastEncounteredAt: now,
+          lastRunId: runId,
+        };
+    changed = true;
+  }
+
+  if (!changed) return current;
+  const next: PlayerSaveData = {
+    ...current,
+    encounteredWords: nextMap,
+  };
   saveSaveData(next);
   return next;
 }

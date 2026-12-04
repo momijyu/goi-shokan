@@ -11,9 +11,9 @@ import {
 import {
   getEffectiveStats,
   SKILL_META,
-  type OwnedWord,
   type Rank,
   type SkillType,
+  type WordMasterEntry,
 } from "@/types/game";
 
 export type WordSortKey =
@@ -71,12 +71,14 @@ const SORT_LABELS: Record<WordSortKey, string> = {
   plus_desc: "発見回数が多い順",
 };
 
-export function filterAndSortWords(
-  words: OwnedWord[],
+export function filterAndSortWords<
+  T extends WordMasterEntry & { obtainCount?: number; encounterCount?: number },
+>(
+  words: T[],
   filter: WordFilterState,
   deckPoolSet?: Set<string>,
   aceTerm?: string
-): OwnedWord[] {
+): T[] {
   const q = filter.search.trim().toLowerCase();
 
   const filtered = words.filter((w) => {
@@ -124,7 +126,8 @@ export function filterAndSortWords(
         );
       case "plus_desc":
         return (
-          (b.obtainCount ?? 0) - (a.obtainCount ?? 0) ||
+          (b.obtainCount ?? b.encounterCount ?? 0) -
+            (a.obtainCount ?? a.encounterCount ?? 0) ||
           RANK_ORDER[b.rank] - RANK_ORDER[a.rank]
         );
     }
@@ -136,6 +139,7 @@ interface WordFilterBarProps {
   onChange: (next: WordFilterState) => void;
   showDeckOnlyToggle?: boolean;
   showDeckSort?: boolean;
+  plusDescLabel?: string;
 }
 
 export function WordFilterBar({
@@ -143,6 +147,7 @@ export function WordFilterBar({
   onChange,
   showDeckOnlyToggle = false,
   showDeckSort = false,
+  plusDescLabel = "発見回数が多い順",
 }: WordFilterBarProps) {
   const update = (patch: Partial<WordFilterState>) =>
     onChange({ ...value, ...patch });
@@ -222,7 +227,9 @@ export function WordFilterBar({
         <SelectTrigger className="h-8 w-full rounded-none border-[#8A7348] bg-[#1B1722] text-xs text-[#E3B94E] sm:w-36">
           <ArrowUpDown className="mr-1 h-3 w-3 shrink-0" />
           <SelectValue placeholder="並び替え">
-            {SORT_LABELS[value.sort] ?? value.sort}
+            {value.sort === "plus_desc"
+              ? plusDescLabel
+              : (SORT_LABELS[value.sort] ?? value.sort)}
           </SelectValue>
         </SelectTrigger>
         <SelectContent className="rounded-none border-[#8A7348] bg-[#141218] text-[#ECE6D8]">
@@ -234,7 +241,7 @@ export function WordFilterBar({
           <SelectItem value="rank_desc">ランクが高い順</SelectItem>
           <SelectItem value="cost_asc">コストが低い順</SelectItem>
           <SelectItem value="cost_desc">コストが高い順</SelectItem>
-          <SelectItem value="plus_desc">発見回数が多い順</SelectItem>
+          <SelectItem value="plus_desc">{plusDescLabel}</SelectItem>
         </SelectContent>
       </Select>
 
