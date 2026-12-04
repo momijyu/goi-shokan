@@ -237,6 +237,13 @@ export interface OwnedWord extends WordMasterEntry {
   isUnknownGenerated?: boolean;
 }
 
+export interface EncounteredWordEntry extends WordMasterEntry {
+  encounterCount: number;
+  firstEncounteredAt: string;
+  lastEncounteredAt: string;
+  lastRunId?: string;
+}
+
 export interface BattleCard extends WordMasterEntry {
   instanceId: string;
   plusLevel: number;
@@ -322,6 +329,7 @@ export interface DeckPreset {
 export interface PlayerSaveData {
   guestName: string;
   ownedWords: Record<string, OwnedWord>;
+  encounteredWords?: Record<string, EncounteredWordEntry>;
   deckPoolTerms: string[];
   aceTerm: string;
   deckPresets?: DeckPreset[];

@@ -17,13 +17,19 @@ import {
   getEffectiveStats,
   RANK_META,
   SKILL_META,
+  type EncounteredWordEntry,
   type OwnedWord,
   type WordMasterEntry,
 } from "@/types/game";
 
 interface WordDetailDialogProps {
-  word: (WordMasterEntry & Partial<Pick<OwnedWord, "obtainCount" | "firstSnippet">>) | null;
+  word:
+    | (WordMasterEntry &
+        Partial<Pick<OwnedWord, "obtainCount" | "firstSnippet">> &
+        Partial<Pick<EncounteredWordEntry, "encounterCount">>)
+    | null;
   plusLevel?: number;
+  isUnownedEncounter?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   actionButton?: React.ReactNode;
@@ -32,6 +38,7 @@ interface WordDetailDialogProps {
 export function WordDetailDialog({
   word,
   plusLevel = 0,
+  isUnownedEncounter = false,
   open,
   onOpenChange,
   actionButton,
@@ -88,6 +95,11 @@ export function WordDetailDialog({
                 +{stats.plusLevel}
               </span>
             )}
+            {isUnownedEncounter && (
+              <span className="border border-[#5A4722] bg-[#1E170A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F]">
+                未所持・迷宮遭遇
+              </span>
+            )}
           </div>
           <p className="font-sans text-xs text-[#A89F8E]">
             読み：{word.reading} ／ ランク：{rankMeta.label}（{rankMeta.kanji}） ／ 属性：
@@ -96,6 +108,9 @@ export function WordDetailDialog({
             </span>
             {typeof word.obtainCount === "number" && (
               <span> ／ 発見回数：{word.obtainCount}回</span>
+            )}
+            {typeof word.encounterCount === "number" && (
+              <span> ／ 迷宮遭遇：{word.encounterCount}回</span>
             )}
           </p>
         </DialogHeader>

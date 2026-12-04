@@ -20,12 +20,19 @@ import {
 } from "@/data/achievements";
 import { RELIC_LIST } from "@/data/relics";
 import { getWordMaster, THEME_PACKS } from "@/data/words";
-import { type OwnedWord, type WordMasterEntry } from "@/types/game";
+import {
+  type EncounteredWordEntry,
+  type OwnedWord,
+  type WordMasterEntry,
+} from "@/types/game";
 
 export default function CodexPage() {
   const { save } = useSaveData();
   const [selectedWord, setSelectedWord] = useState<
-    (WordMasterEntry & Partial<Pick<OwnedWord, "obtainCount" | "firstSnippet">>) | null
+    | (WordMasterEntry &
+        Partial<Pick<OwnedWord, "obtainCount" | "firstSnippet">> &
+        Partial<Pick<EncounteredWordEntry, "encounterCount">>)
+    | null
   >(null);
   const [albumFilter, setAlbumFilter] = useState<WordFilterState>({
     search: "",
@@ -34,15 +41,29 @@ export default function CodexPage() {
     skill: "all",
     sort: "rank_desc",
   });
+  const [encounteredFilter, setEncounteredFilter] = useState<WordFilterState>({
+    search: "",
+    attr: "all",
+    rank: "all",
+    skill: "all",
+    sort: "plus_desc",
+  });
 
   const ownedList = Object.values(save.ownedWords);
   const urList = ownedList.filter((w) => w.rank === "UR");
+  const unownedEncounteredList = Object.values(save.encounteredWords ?? {}).filter(
+    (w) => !save.ownedWords[w.term]
+  );
   const deckPoolSet = new Set(save.deckPoolTerms);
   const filteredAlbum = filterAndSortWords(
     ownedList,
     albumFilter,
     deckPoolSet,
     save.aceTerm
+  );
+  const filteredEncountered = filterAndSortWords(
+    unownedEncounteredList,
+    encounteredFilter
   );
 
   return (
@@ -78,6 +99,12 @@ export default function CodexPage() {
             className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#291112] data-[state=active]:text-[#E05A47]"
           >
             異ラボ ({urList.length})
+          </TabsTrigger>
+          <TabsTrigger
+            value="encountered"
+            className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#F4D06F]"
+          >
+            迷宮遭遇 ({unownedEncounteredList.length})
           </TabsTrigger>
           <TabsTrigger
             value="relics"
@@ -200,6 +227,37 @@ export default function CodexPage() {
                 />
               ))}
             </div>
+          )}
+        </TabsContent>
+
+        {/* Unowned Encountered Words in Dungeon */}
+        <TabsContent value="encountered" className="space-y-4">
+          <div className="border border-[#2E2822] bg-[#121016] px-3.5 py-2.5 text-xs text-[#CFC8B8]">
+            混沌の無作為迷宮・一文即興の迷宮・道中のお試し枠などで出会った、まだマイ語彙に未所持の語彙一覧です。カードをクリックすると WordNet 辞書定義や詳細を確認できます。
+          </div>
+          {unownedEncounteredList.length === 0 ? (
+            <div className="border border-[#2E2822] bg-[#121016] p-8 text-center text-xs text-[#968E7E]">
+              まだ未所持の迷宮遭遇語彙はありません。「混沌の無作為迷宮」や通常迷宮のお試し報酬で未知の言葉に出会うと、ここに自動で記録されます。
+            </div>
+          ) : (
+            <>
+              <AttributeGuideBar />
+              <WordFilterBar
+                value={encounteredFilter}
+                onChange={setEncounteredFilter}
+                plusDescLabel="遭遇回数が多い順"
+              />
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-5">
+                {filteredEncountered.map((w) => (
+                  <WordCard
+                    key={w.term}
+                    word={w}
+                    badgeText={`未所持・遭遇 ${w.encounterCount}回`}
+                    onClick={() => setSelectedWord(w)}
+                  />
+                ))}
+              </div>
+            </>
           )}
         </TabsContent>
 
@@ -328,6 +386,7 @@ export default function CodexPage() {
 
       <WordDetailDialog
         word={selectedWord}
+        isUnownedEncounter={Boolean(selectedWord && !save.ownedWords[selectedWord.term])}
         open={Boolean(selectedWord)}
         onOpenChange={(open) => !open && setSelectedWord(null)}
       />

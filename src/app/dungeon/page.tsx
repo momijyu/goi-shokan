@@ -7,6 +7,7 @@ import {
   AlertOctagon,
   Bookmark,
   BookMarked,
+  BookOpen,
   Calendar,
   ChevronDown,
   ChevronRight,
@@ -37,6 +38,7 @@ import {
   type CombatVisualEffect,
 } from "@/components/BattleStageEffects";
 import { WordCard } from "@/components/WordCard";
+import { WordDetailDialog } from "@/components/WordDetailDialog";
 import {
   Dialog,
   DialogContent,
@@ -87,6 +89,7 @@ import {
   calcRunPackPointReward,
   getPackPoints,
   loadActiveRunState,
+  recordEncounteredWordsInSave,
   recordRunResultInSave,
   saveActiveRunState,
 } from "@/lib/storage";
@@ -96,6 +99,7 @@ import {
   PLUS_STAT_STEP,
   RANK_META,
   SKILL_META,
+  type BattleCard,
   type CommandRole,
   type RelicDef,
 } from "@/types/game";
@@ -333,6 +337,7 @@ export default function DungeonPage() {
   const setRun = writeActiveRunSnapshot;
   const recordedRunIdsRef = useRef<Set<string>>(new Set());
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [detailWord, setDetailWord] = useState<BattleCard | null>(null);
   const [relicModalOpen, setRelicModalOpen] = useState(false);
   const [hudModalOpen, setHudModalOpen] = useState(false);
   const [deckModalOpen, setDeckModalOpen] = useState(false);
@@ -357,6 +362,17 @@ export default function DungeonPage() {
     setMobileBattleFullscreen(Boolean(run));
     return () => setMobileBattleFullscreen(false);
   }, [run, setMobileBattleFullscreen]);
+
+  useEffect(() => {
+    if (!run) return;
+    const encountered = [...run.deck, ...run.hand, ...run.cardChoices].filter(
+      (c) => !c.instanceId.startsWith("curse_") && c.rank !== "F"
+    );
+    const nextSave = recordEncounteredWordsInSave(save, encountered, run.runId);
+    if (nextSave !== save) {
+      setSave(nextSave);
+    }
+  }, [run, save, setSave]);
 
   useEffect(() => {
     return () => {
@@ -1219,9 +1235,21 @@ export default function DungeonPage() {
       {/* PC Left Panel: Selected Card Details (pinned top) & Compact Scrollable Relics */}
       <aside className="hidden space-y-3 lg:block">
         <div className="border border-[#2E2822] bg-[#121016] p-3">
-          <span className="block border-b border-[#2A241E] pb-1.5 font-mono text-[11px] font-bold text-[#8A7348]">
-            選択中の語彙詳細
-          </span>
+          <div className="flex items-center justify-between border-b border-[#2A241E] pb-1.5">
+            <span className="font-mono text-[11px] font-bold text-[#8A7348]">
+              選択中の語彙詳細
+            </span>
+            {selectedCard && (
+              <button
+                type="button"
+                onClick={() => setDetailWord(selectedCard)}
+                className="inline-flex items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
+              >
+                <BookOpen className="h-3 w-3" />
+                <span>意味・詳細</span>
+              </button>
+            )}
+          </div>
           {selectedCard ? (
             <div className="mt-2 space-y-1.5 text-xs">
               <div className="flex items-center gap-2">
@@ -1931,10 +1959,18 @@ export default function DungeonPage() {
                             [{selAttr.label}]
                           </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <span className="text-[#ECE6D8]">{selCost}コス</span>
                           <span className="text-[#F07167]">攻{selStats.atk}</span>
                           <span className="text-[#69A3D9]">防{selStats.def}</span>
+                          <button
+                            type="button"
+                            onClick={() => setDetailWord(selectedCard)}
+                            className="inline-flex items-center gap-0.5 border border-[#8A7348] bg-[#261E0E] px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
+                          >
+                            <BookOpen className="h-2.5 w-2.5" />
+                            <span>意味</span>
+                          </button>
                         </div>
                       </div>
                       <p className="line-clamp-2 text-[10px] leading-snug text-[#CFC8B8]">
@@ -2340,16 +2376,26 @@ export default function DungeonPage() {
                             <span className="text-[#69A3D9]">防{rStats.def}</span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 text-[10px]">
-                          <span style={{ color: rAttr.color }} className="font-bold">
-                            {rAttr.label} [{rAttr.roleHint}]
-                          </span>
-                          <span
-                            style={{ color: rSkill.color }}
-                            className="border border-[#2E2822] bg-[#0B0A0E] px-1.5 py-0.5 font-mono font-bold"
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <div className="flex items-center gap-1.5">
+                            <span style={{ color: rAttr.color }} className="font-bold">
+                              {rAttr.label} [{rAttr.roleHint}]
+                            </span>
+                            <span
+                              style={{ color: rSkill.color }}
+                              className="border border-[#2E2822] bg-[#0B0A0E] px-1.5 py-0.5 font-mono font-bold"
+                            >
+                              {rSkill.shortTag}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setDetailWord(selectedReward)}
+                            className="inline-flex shrink-0 items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
                           >
-                            {rSkill.shortTag}
-                          </span>
+                            <BookOpen className="h-3 w-3" />
+                            <span>意味を見る</span>
+                          </button>
                         </div>
                         <p className="text-[11px] leading-snug text-[#CFC8B8]">
                           {selectedReward.skillDesc}
@@ -2386,16 +2432,25 @@ export default function DungeonPage() {
               {/* PC: Original 3-column full cards */}
               <div className="hidden gap-2.5 lg:grid lg:grid-cols-3">
                 {run.cardChoices.map((c) => (
-                  <WordCard
-                    key={c.instanceId}
-                    word={c}
-                    plusLevel={c.plusLevel}
-                    isTemporaryTrial={c.isTemporaryTrial}
-                    onClick={() => {
-                      setRun(chooseCardReward(run, c));
-                      setSelectedRewardCardId(null);
-                    }}
-                  />
+                  <div key={c.instanceId} className="flex flex-col gap-1.5">
+                    <WordCard
+                      word={c}
+                      plusLevel={c.plusLevel}
+                      isTemporaryTrial={c.isTemporaryTrial}
+                      onClick={() => {
+                        setRun(chooseCardReward(run, c));
+                        setSelectedRewardCardId(null);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDetailWord(c)}
+                      className="inline-flex w-full items-center justify-center gap-1.5 border border-[#3A332A] bg-[#121016] py-1.5 font-mono text-[11px] font-bold text-[#D4C8AE] transition-colors hover:border-[#8A7348] hover:bg-[#261E0E] hover:text-[#F4D06F]"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>辞書で意味を見る</span>
+                    </button>
+                  </div>
                 ))}
               </div>
 
@@ -2730,7 +2785,17 @@ export default function DungeonPage() {
                               [{attrMeta.label}]
                             </span>
                           </div>
-                          <span className="shrink-0 text-[#ECE6D8]">{effCost}コス</span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[#ECE6D8]">{effCost}コス</span>
+                            <button
+                              type="button"
+                              onClick={() => setDetailWord(selectedLibCard)}
+                              className="inline-flex items-center gap-0.5 border border-[#8A7348] bg-[#261E0E] px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
+                            >
+                              <BookOpen className="h-2.5 w-2.5" />
+                              <span>意味</span>
+                            </button>
+                          </div>
                         </div>
                         <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
                           <div className="flex items-center gap-2">
@@ -2886,6 +2951,15 @@ export default function DungeonPage() {
                         </div>
 
                         <div className="flex items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setDetailWord(c)}
+                            title="意味・詳細を見る"
+                            className="inline-flex items-center justify-center gap-1 border border-[#3A332A] bg-[#16131C] px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#D4C8AE] hover:border-[#8A7348] hover:text-[#F4D06F]"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" />
+                            <span>意味</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -3182,6 +3256,7 @@ export default function DungeonPage() {
                     effectiveCost={getEffectiveCardCost(run, c)}
                     plusLevel={c.plusLevel}
                     isTemporaryTrial={c.isTemporaryTrial}
+                    onClick={() => setDetailWord(c)}
                   />
                 ))}
               </div>
@@ -3201,6 +3276,7 @@ export default function DungeonPage() {
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
                       isTemporaryTrial={c.isTemporaryTrial}
+                      onClick={() => setDetailWord(c)}
                     />
                   ))}
                 </div>
@@ -3222,6 +3298,7 @@ export default function DungeonPage() {
                       plusLevel={c.plusLevel}
                       isTemporaryTrial={c.isTemporaryTrial}
                       badgeText="今ターン使用済"
+                      onClick={() => setDetailWord(c)}
                     />
                   ))}
                   {run.discardPile.map((c) => (
@@ -3231,6 +3308,7 @@ export default function DungeonPage() {
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
                       isTemporaryTrial={c.isTemporaryTrial}
+                      onClick={() => setDetailWord(c)}
                     />
                   ))}
                 </div>
@@ -3325,6 +3403,23 @@ export default function DungeonPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <WordDetailDialog
+        word={
+          detailWord
+            ? {
+                ...detailWord,
+                obtainCount: save.ownedWords[detailWord.term]?.obtainCount,
+                firstSnippet: save.ownedWords[detailWord.term]?.firstSnippet,
+                encounterCount: save.encounteredWords?.[detailWord.term]?.encounterCount,
+              }
+            : null
+        }
+        plusLevel={detailWord?.plusLevel ?? 0}
+        isUnownedEncounter={Boolean(detailWord && !save.ownedWords[detailWord.term])}
+        open={Boolean(detailWord)}
+        onOpenChange={(open) => !open && setDetailWord(null)}
+      />
     </div>
   );
 }
