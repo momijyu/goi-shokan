@@ -295,7 +295,7 @@ export default function SummonHallPage() {
             <button
               type="button"
               onClick={openAccountModal}
-              className="game-btn-slate cursor-pointer px-3 py-1 font-mono text-xs"
+              className="game-btn-slate hidden cursor-pointer px-3 py-1 font-mono text-xs sm:inline-block"
             >
               {hydrated ? `${save.guestName} ✎` : "読込中"}
             </button>
@@ -313,7 +313,7 @@ export default function SummonHallPage() {
             <button
               type="button"
               onClick={openTutorial}
-              className="cursor-pointer px-2 py-1 font-mono text-xs text-[#9E9585] underline underline-offset-4 transition-colors hover:text-[#E3B94E]"
+              className="hidden cursor-pointer px-2 py-1 font-mono text-xs text-[#9E9585] underline underline-offset-4 transition-colors hover:text-[#E3B94E] sm:inline-block"
             >
               遊び方
             </button>
@@ -329,14 +329,14 @@ export default function SummonHallPage() {
       </header>
 
       {/* Primary Mode Switcher (Clean Engraved Tab Seam) */}
-      <div className="flex items-center gap-6 border-b border-[#2C2520]">
+      <div className="flex items-center gap-4 border-b border-[#2C2520] sm:gap-6">
         <button
           type="button"
           onClick={() => {
             setSummonTab("mining");
             setErrorMsg(null);
           }}
-          className={`relative -mb-px cursor-pointer border-b-2 pb-2.5 font-serif text-sm font-extrabold tracking-wide transition-colors ${
+          className={`relative -mb-px cursor-pointer whitespace-nowrap border-b-2 pb-2.5 font-serif text-[13px] font-extrabold tracking-wide transition-colors sm:text-sm ${
             summonTab === "mining"
               ? "border-[#D4AF37] text-[#F4D06F]"
               : "border-transparent text-[#8E8677] hover:text-[#EAE2D3]"
@@ -351,7 +351,7 @@ export default function SummonHallPage() {
             setSummonTab("packs");
             setErrorMsg(null);
           }}
-          className={`relative -mb-px inline-flex cursor-pointer items-center gap-2 border-b-2 pb-2.5 font-serif text-sm font-extrabold tracking-wide transition-colors ${
+          className={`relative -mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 pb-2.5 font-serif text-[13px] font-extrabold tracking-wide transition-colors sm:gap-2 sm:text-sm ${
             summonTab === "packs"
               ? "border-[#D4AF37] text-[#F4D06F]"
               : "border-transparent text-[#8E8677] hover:text-[#EAE2D3]"
@@ -371,7 +371,7 @@ export default function SummonHallPage() {
             setSummonTab("packs10");
             setErrorMsg(null);
           }}
-          className={`relative -mb-px cursor-pointer border-b-2 pb-2.5 font-serif text-sm font-extrabold tracking-wide transition-colors ${
+          className={`relative -mb-px cursor-pointer whitespace-nowrap border-b-2 pb-2.5 font-serif text-[13px] font-extrabold tracking-wide transition-colors sm:text-sm ${
             summonTab === "packs10"
               ? "border-[#D4AF37] text-[#F4D06F]"
               : "border-transparent text-[#8E8677] hover:text-[#EAE2D3]"
@@ -430,7 +430,7 @@ export default function SummonHallPage() {
               maxLength={2500}
               rows={5}
               placeholder="ここに日記・メモ・小説・企画書などの文章を貼り付けてください（最大2,500文字）..."
-              className="w-full resize-y bg-transparent p-3 text-sm leading-7 text-[#F2ECE0] placeholder:text-[#70695E] focus:outline-none"
+              className="w-full resize-y bg-transparent p-3 text-base leading-7 text-[#F2ECE0] placeholder:text-sm placeholder:text-[#70695E] focus:outline-none sm:text-sm"
             />
           </div>
 

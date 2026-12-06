@@ -176,28 +176,28 @@ export default function RecordsPage() {
       </section>
 
       {/* Stat Grid */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="border border-[#2E2822] bg-[#121016] p-4">
+      <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <div className="border border-[#2E2822] bg-[#121016] p-2.5 sm:p-4">
           <span className="font-mono text-[10px] text-[#8A7348]">自己最高一撃</span>
-          <div className={`mt-1 font-pixel text-2xl font-bold ${bestFmt.colorClass}`}>
+          <div className={`mt-0.5 font-pixel text-lg font-bold sm:mt-1 sm:text-2xl ${bestFmt.colorClass}`}>
             {bestFmt.text}
           </div>
         </div>
-        <div className="border border-[#2E2822] bg-[#121016] p-4">
+        <div className="border border-[#2E2822] bg-[#121016] p-2.5 sm:p-4">
           <span className="font-mono text-[10px] text-[#8A7348]">所持語彙数</span>
-          <div className="mt-1 font-mono text-2xl font-bold text-[#ECE6D8]">
+          <div className="mt-0.5 font-mono text-lg font-bold text-[#ECE6D8] sm:mt-1 sm:text-2xl">
             {Object.keys(save.ownedWords).length}
           </div>
         </div>
-        <div className="border border-[#2E2822] bg-[#121016] p-4">
+        <div className="border border-[#2E2822] bg-[#121016] p-2.5 sm:p-4">
           <span className="font-mono text-[10px] text-[#8A7348]">採掘回数</span>
-          <div className="mt-1 font-mono text-2xl font-bold text-[#ECE6D8]">
+          <div className="mt-0.5 font-mono text-lg font-bold text-[#ECE6D8] sm:mt-1 sm:text-2xl">
             {save.totalSummons}
           </div>
         </div>
-        <div className="border border-[#2E2822] bg-[#121016] p-4">
+        <div className="border border-[#2E2822] bg-[#121016] p-2.5 sm:p-4">
           <span className="font-mono text-[10px] text-[#8A7348]">実績達成</span>
-          <div className="mt-1 font-mono text-2xl font-bold text-[#E3B94E]">
+          <div className="mt-0.5 font-mono text-lg font-bold text-[#E3B94E] sm:mt-1 sm:text-2xl">
             {save.unlockedAchievements.length} / {ACHIEVEMENTS.length}
           </div>
         </div>
@@ -288,7 +288,7 @@ export default function RecordsPage() {
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectGenre(item.id)}
-                      className={`border px-3 py-1 transition-colors ${
+                      className={`border px-2.5 py-1.5 text-[11px] transition-colors sm:px-3 sm:py-1 sm:text-xs ${
                         active
                           ? "border-[#D4AF37] bg-[#261E0E] font-bold text-[#E3B94E]"
                           : "border-[#2E2822] bg-[#0B0A0E] text-[#968E7E] hover:text-[#ECE6D8]"

@@ -74,7 +74,7 @@ export function WordDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-none border border-[#8A7348] bg-[#121016] text-[#ECE6D8] sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-none border border-[#8A7348] bg-[#121016] text-[#ECE6D8] sm:max-w-md">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <span

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, Check, Info } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { AlertTriangle, ArrowDown, Check, Info, Pause, Play, X } from "lucide-react";
 import { BoosterPackArt } from "@/components/BoosterPackArt";
 import { SummonPortalFlash } from "@/components/MiningRevealEffects";
 import { WordCard } from "@/components/WordCard";
@@ -176,6 +176,7 @@ export function PackOpeningTheater({
   onDrawAgain,
 }: PackOpeningTheaterProps) {
   const [phase, setPhase] = useState<TheaterPhase>("sealed");
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [activeIndex, setActiveIndex] = useState(0);
   const [flippedIndices, setFlippedIndices] = useState<boolean[]>(() =>
     result.packCards.map(() => false)
@@ -184,20 +185,126 @@ export function PackOpeningTheater({
   const [isTearing, setIsTearing] = useState(false);
   const [flipImpactSeq, setFlipImpactSeq] = useState(0);
   const [savedShareImg, setSavedShareImg] = useState(false);
+  const [autoScrolling, setAutoScrolling] = useState(false);
 
+  const theaterScrollRef = useRef<HTMLDivElement | null>(null);
+  const autoScrollRafRef = useRef<number | null>(null);
+  const autoScrollDelayRef = useRef<number | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; active: boolean } | null>(
     null
   );
   const tornRef = useRef(false);
   const tearTimerRef = useRef<number | null>(null);
 
+  const cancelAutoScrollTimers = useCallback(() => {
+    if (autoScrollDelayRef.current !== null) {
+      window.clearTimeout(autoScrollDelayRef.current);
+      autoScrollDelayRef.current = null;
+    }
+    if (autoScrollRafRef.current !== null) {
+      window.cancelAnimationFrame(autoScrollRafRef.current);
+      autoScrollRafRef.current = null;
+    }
+  }, []);
+
+  const stopAutoScroll = useCallback(() => {
+    cancelAutoScrollTimers();
+    setAutoScrolling(false);
+  }, [cancelAutoScrollTimers]);
+
+  const startAutoScroll = useCallback(
+    (delayMs = 0) => {
+      cancelAutoScrollTimers();
+      const el = theaterScrollRef.current;
+      if (!el) return;
+      const runScroll = () => {
+        const node = theaterScrollRef.current;
+        if (!node) return;
+        const remaining = node.scrollHeight - node.clientHeight - node.scrollTop;
+        if (remaining <= 8) {
+          setAutoScrolling(false);
+          return;
+        }
+        setAutoScrolling(true);
+        const totalOverflow = Math.max(1, node.scrollHeight - node.clientHeight);
+        const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+        // Mobile 2-col 40-card layout is much taller; run ~2x faster (~5s) vs PC (~10s)
+        const speedPxPerSec = isMobile
+          ? Math.max(320, Math.min(960, totalOverflow / 5))
+          : Math.max(150, Math.min(440, totalOverflow / 10));
+        let lastTs: number | null = null;
+        let carry = 0;
+
+        const step = (ts: number) => {
+          const cur = theaterScrollRef.current;
+          if (!cur) return;
+          if (lastTs === null) {
+            lastTs = ts;
+            autoScrollRafRef.current = window.requestAnimationFrame(step);
+            return;
+          }
+          const dt = Math.min(0.05, (ts - lastTs) / 1000);
+          lastTs = ts;
+          carry += speedPxPerSec * dt;
+          if (carry >= 1) {
+            const delta = Math.floor(carry);
+            carry -= delta;
+            cur.scrollTop += delta;
+          }
+          if (cur.scrollTop + cur.clientHeight >= cur.scrollHeight - 2) {
+            autoScrollRafRef.current = null;
+            setAutoScrolling(false);
+            return;
+          }
+          autoScrollRafRef.current = window.requestAnimationFrame(step);
+        };
+
+        autoScrollRafRef.current = window.requestAnimationFrame(step);
+      };
+
+      if (delayMs > 0) {
+        autoScrollDelayRef.current = window.setTimeout(() => {
+          autoScrollDelayRef.current = null;
+          runScroll();
+        }, delayMs);
+      } else {
+        runScroll();
+      }
+    },
+    [cancelAutoScrollTimers]
+  );
+
+  const jumpToBottom = useCallback(() => {
+    stopAutoScroll();
+    const el = theaterScrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [stopAutoScroll]);
+
   useEffect(() => {
     return () => {
       if (tearTimerRef.current) {
         window.clearTimeout(tearTimerRef.current);
       }
+      cancelAutoScrollTimers();
     };
-  }, []);
+  }, [cancelAutoScrollTimers]);
+
+  useEffect(() => {
+    if (!open) {
+      return cancelAutoScrollTimers;
+    }
+    const el = theaterScrollRef.current;
+    if (el) {
+      el.scrollTop = 0;
+    }
+    if (phase === "summary" && result.packCards.length > 6) {
+      startAutoScroll(680);
+    } else {
+      cancelAutoScrollTimers();
+    }
+    return cancelAutoScrollTimers;
+  }, [open, phase, result.packCards.length, startAutoScroll, cancelAutoScrollTimers]);
 
   if (!open) return null;
 
@@ -321,10 +428,17 @@ export function PackOpeningTheater({
 
   return (
     <div
+      ref={theaterScrollRef}
       role="dialog"
       aria-modal="true"
       aria-label="パック開封シアター"
-      className="fixed inset-0 z-40 overflow-y-auto bg-[#07060A]/96 backdrop-blur-md"
+      onWheel={() => {
+        if (autoScrolling) stopAutoScroll();
+      }}
+      onTouchStart={() => {
+        if (autoScrolling) stopAutoScroll();
+      }}
+      className="fixed inset-0 z-[45] h-dvh overflow-y-auto overscroll-y-contain bg-[#07060A]/96 backdrop-blur-md"
     >
       {/* Ambient Radial + Conic Spotlight */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -334,7 +448,7 @@ export function PackOpeningTheater({
           }}
           className="absolute inset-0 transition-all duration-500"
         />
-        {phase !== "summary" && (
+        {phase !== "summary" && !prefersReducedMotion && (
           <motion.div
             animate={{ rotate: 360 }}
             transition={{ duration: 40, repeat: Infinity, ease: "linear" }}
@@ -491,9 +605,9 @@ export function PackOpeningTheater({
       </AnimatePresence>
 
       {/* Minimal Top Bar */}
-      <div className="sticky top-0 z-20 border-b border-[#25202B] bg-[#09080D]/90 px-4 py-3 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+      <div className="sticky top-0 z-30 border-b border-[#25202B] bg-[#09080D]/95 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 backdrop-blur-md sm:px-4 sm:py-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               style={{ backgroundColor: accentColor }}
               className="h-2 w-2 shrink-0 rounded-full"
@@ -506,14 +620,62 @@ export function PackOpeningTheater({
             </span>
           </div>
 
-          {phase !== "summary" && (
-            <div className="flex shrink-0 items-center gap-2">
+          {phase !== "summary" ? (
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={handleRevealAllSummary}
-                className="game-btn-slate cursor-pointer px-3 py-1 font-mono text-xs"
+                className="game-btn-slate cursor-pointer px-2.5 py-1.5 font-mono text-xs"
               >
                 スキップして一覧へ
+              </button>
+            </div>
+          ) : (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {summaryCards.length > 6 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      autoScrolling ? stopAutoScroll() : startAutoScroll(0)
+                    }
+                    className={`inline-flex cursor-pointer items-center gap-1 border px-2 py-1.5 font-mono text-[11px] font-bold transition-colors ${
+                      autoScrolling
+                        ? "border-[#C8A145] bg-[#21190B] text-[#F4D06F]"
+                        : "border-[#332D3B] bg-[#141219] text-[#CFC8B8] hover:border-[#7E6A44]"
+                    }`}
+                  >
+                    {autoScrolling ? (
+                      <>
+                        <Pause className="h-3 w-3" />
+                        <span>停止</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3 w-3" />
+                        <span>自動</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={jumpToBottom}
+                    title="最下部へ移動"
+                    aria-label="最下部へ移動"
+                    className="game-btn-slate inline-flex cursor-pointer items-center gap-1 px-2 py-1.5 font-mono text-[11px]"
+                  >
+                    <ArrowDown className="h-3 w-3" />
+                    <span className="hidden sm:inline">一番下</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="game-btn-slate inline-flex cursor-pointer items-center gap-1 px-2.5 py-1.5 font-serif text-xs font-bold"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>戻る</span>
               </button>
             </div>
           )}
@@ -524,18 +686,20 @@ export function PackOpeningTheater({
       <motion.div
         key={`viewport_quake_${phase}_${activeIndex}_${currentFlipped}`}
         animate={
-          phase === "opening" && currentFlipped && isCurrentHighRank
-            ? {
-                x: [0, -24, 24, -20, 20, -16, 16, -12, 12, -8, 8, -5, 4, -2, 0],
-                y: [0, 14, -14, 12, -12, 9, -9, 7, -6, 4, -3, 2, 0],
-                rotate: [0, -1.2, 1.2, -1, 1, -0.6, 0.6, 0],
-              }
-            : isTearing
+          prefersReducedMotion
+            ? { x: 0, y: 0, rotate: 0 }
+            : phase === "opening" && currentFlipped && isCurrentHighRank
               ? {
-                  x: [0, -8, 8, -6, 6, -4, 4, 0],
-                  y: [0, 5, -5, 4, -4, 2, 0],
+                  x: [0, -24, 24, -20, 20, -16, 16, -12, 12, -8, 8, -5, 4, -2, 0],
+                  y: [0, 14, -14, 12, -12, 9, -9, 7, -6, 4, -3, 2, 0],
+                  rotate: [0, -1.2, 1.2, -1, 1, -0.6, 0.6, 0],
                 }
-              : { x: 0, y: 0, rotate: 0 }
+              : isTearing
+                ? {
+                    x: [0, -8, 8, -6, 6, -4, 4, 0],
+                    y: [0, 5, -5, 4, -4, 2, 0],
+                  }
+                : { x: 0, y: 0, rotate: 0 }
         }
         transition={{
           duration: phase === "opening" && currentFlipped && isCurrentHighRank ? 0.95 : 0.48,
@@ -644,7 +808,7 @@ export function PackOpeningTheater({
                     {activeIndex + 1} / {stageCards.length}
                     {isMultiPack ? `（全${cards.length}枚厳選）` : ""}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-0.5 sm:gap-1">
                     {stageCards.map((c, idx) => {
                       const done = flippedIndices[idx];
                       const active = idx === activeIndex;
@@ -659,11 +823,15 @@ export function PackOpeningTheater({
                           type="button"
                           onClick={() => setActiveIndex(idx)}
                           aria-label={`${idx + 1}枚目へ移動`}
-                          style={{ backgroundColor: dotColor }}
-                          className={`h-2 rounded-full transition-all ${
-                            active ? "w-5" : "w-2 opacity-80"
-                          }`}
-                        />
+                          className="inline-flex h-8 min-w-[20px] cursor-pointer items-center justify-center px-1"
+                        >
+                          <span
+                            style={{ backgroundColor: dotColor }}
+                            className={`h-2 rounded-full transition-all ${
+                              active ? "w-5" : "w-2 opacity-80"
+                            }`}
+                          />
+                        </button>
                       );
                     })}
                   </div>
@@ -682,17 +850,19 @@ export function PackOpeningTheater({
               <motion.div
                 key={`stage_${activeIndex}_${flipImpactSeq}`}
                 animate={
-                  currentFlipped && isCurrentHighRank
-                    ? {
-                        x: [0, -16, 16, -14, 14, -10, 10, -7, 7, -4, 4, 0],
-                        y: [0, 10, -10, 8, -8, 6, -6, 4, -3, 2, 0],
-                      }
-                    : currentFlipped && currentCard.entry.rank === "SR"
+                  prefersReducedMotion
+                    ? { x: 0, y: 0 }
+                    : currentFlipped && isCurrentHighRank
                       ? {
-                          x: [0, -5, 5, -3, 2, 0],
-                          y: [0, 2, -2, 1, 0],
+                          x: [0, -16, 16, -14, 14, -10, 10, -7, 7, -4, 4, 0],
+                          y: [0, 10, -10, 8, -8, 6, -6, 4, -3, 2, 0],
                         }
-                      : { x: 0, y: 0 }
+                      : currentFlipped && currentCard.entry.rank === "SR"
+                        ? {
+                            x: [0, -5, 5, -3, 2, 0],
+                            y: [0, 2, -2, 1, 0],
+                          }
+                        : { x: 0, y: 0 }
                 }
                 transition={{ duration: isCurrentHighRank ? 0.68 : 0.28, ease: "easeOut" }}
                 className="relative flex w-full flex-col items-center justify-center gap-3"
@@ -701,7 +871,11 @@ export function PackOpeningTheater({
                 {isCurrentHighRank && (
                   <motion.div
                     initial={{ opacity: 0, scale: 0.65 }}
-                    animate={{ opacity: 0.7, scale: 1, rotate: 360 }}
+                    animate={
+                      prefersReducedMotion
+                        ? { opacity: 0.55, scale: 1 }
+                        : { opacity: 0.7, scale: 1, rotate: 360 }
+                    }
                     transition={{
                       opacity: { duration: 0.35 },
                       scale: { duration: 0.45, ease: "easeOut" },
@@ -1127,7 +1301,7 @@ export function PackOpeningTheater({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22 }}
-              className="space-y-6 pb-8"
+              className="space-y-6 pb-[calc(3rem+env(safe-area-inset-bottom))]"
             >
               <SummonPortalFlash
                 revealSeq={revealSeq}

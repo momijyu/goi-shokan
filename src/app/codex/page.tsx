@@ -81,40 +81,40 @@ export default function CodexPage() {
       </section>
 
       <Tabs defaultValue="themes" className="space-y-4">
-        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-none border border-[#2E2822] bg-[#121016] p-1">
+        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-none border border-[#2E2822] bg-[#121016] p-1 group-data-horizontal/tabs:h-auto sm:flex sm:flex-wrap sm:justify-start">
           <TabsTrigger
             value="themes"
-            className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E]"
+            className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#8A7348] data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E] sm:px-3 sm:text-xs"
           >
             テーマ別語彙図鑑
           </TabsTrigger>
           <TabsTrigger
             value="album"
-            className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E]"
+            className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#8A7348] data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E] sm:px-3 sm:text-xs"
           >
             マイ語彙 ({ownedList.length})
           </TabsTrigger>
           <TabsTrigger
             value="ur"
-            className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#291112] data-[state=active]:text-[#E05A47]"
+            className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#C44639] data-[state=active]:bg-[#291112] data-[state=active]:text-[#E05A47] sm:px-3 sm:text-xs"
           >
             異ラボ ({urList.length})
           </TabsTrigger>
           <TabsTrigger
             value="encountered"
-            className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#F4D06F]"
+            className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#8A7348] data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#F4D06F] sm:px-3 sm:text-xs"
           >
             迷宮遭遇 ({unownedEncounteredList.length})
           </TabsTrigger>
           <TabsTrigger
             value="relics"
-            className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E]"
+            className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#8A7348] data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E] sm:px-3 sm:text-xs"
           >
-            遺物図鑑 ({save.discoveredRelics.length}/{RELIC_LIST.length})
+            遺物 ({save.discoveredRelics.length}/{RELIC_LIST.length})
           </TabsTrigger>
           <TabsTrigger
             value="achievements"
-            className="rounded-none px-3 py-1.5 font-serif text-xs data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E]"
+            className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#8A7348] data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E] sm:px-3 sm:text-xs"
           >
             実績 ({save.unlockedAchievements.length}/{ACHIEVEMENTS.length})
           </TabsTrigger>
