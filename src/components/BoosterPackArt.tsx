@@ -12,6 +12,8 @@ const PACK_KANJI_MAP: Record<string, string> = {
   idiom_pack: "極",
   maniac_pack: "異",
   mining_pack: "言",
+  vocab_v1: "壱",
+  vocab_v2: "弐",
 };
 
 interface BoosterPackArtProps {
@@ -48,7 +50,8 @@ export function BoosterPackArt({
   isTearing = false,
 }: BoosterPackArtProps) {
   const isHero = size === "hero";
-  const kanji = PACK_KANJI_MAP[packId] ?? "語";
+  const kanji =
+    PACK_KANJI_MAP[packId] ?? (packId.startsWith("vocab_") ? "新" : "語");
   const isUR = omenRank === "UR";
   const isSSR = omenRank === "SSR";
   const isF = omenRank === "F";

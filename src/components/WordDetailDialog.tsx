@@ -189,12 +189,38 @@ export function WordDetailDialog({
                     </li>
                   ))}
                 </ul>
-                {(defSource === "wordnet" || defSource === "derived") && (
+                {(defSource === "wordnet" ||
+                  defSource === "derived" ||
+                  defSource === "wiktionary") && (
                   <p className="flex flex-wrap items-center justify-between gap-2 pt-0.5 font-mono text-[10px] text-[#6B6458]">
                     <span>
-                      {defSource === "wordnet"
-                        ? "出典：日本語WordNet (NICT)"
-                        : "出典：日本語WordNet (NICT) 語幹参照"}
+                      {defSource === "wordnet" ? (
+                        "出典：日本語WordNet (NICT)"
+                      ) : defSource === "derived" ? (
+                        "出典：日本語WordNet (NICT) 語幹参照"
+                      ) : (
+                        <>
+                          出典：
+                          <a
+                            href={`https://ja.wiktionary.org/wiki/${encodeURIComponent(word.term)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline hover:text-[#E3B94E]"
+                          >
+                            日本語版Wiktionary
+                          </a>
+                          （一部抜粋・整形 /{" "}
+                          <a
+                            href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline hover:text-[#E3B94E]"
+                          >
+                            CC BY-SA 4.0
+                          </a>
+                          ）
+                        </>
+                      )}
                     </span>
                     <a
                       href="/THIRD_PARTY_NOTICES.txt"

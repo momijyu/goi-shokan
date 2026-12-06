@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Lock, PackageOpen } from "lucide-react";
 import { AttributeGuideBar } from "@/components/AttributeGuideBar";
@@ -19,6 +19,7 @@ import {
   getAchievementProgress,
 } from "@/data/achievements";
 import { RELIC_LIST } from "@/data/relics";
+import { loadAllVocabPacks, VOCAB_PACK_DEFS } from "@/data/vocabPacks";
 import { getWordMaster, THEME_PACKS } from "@/data/words";
 import {
   type EncounteredWordEntry,
@@ -28,6 +29,13 @@ import {
 
 export default function CodexPage() {
   const { save } = useSaveData();
+  const [activeTab, setActiveTab] = useState("themes");
+  const [vocabPools, setVocabPools] = useState<Record<string, WordMasterEntry[]>>({});
+  const [vocabLoadDone, setVocabLoadDone] = useState(false);
+  const [vocabStatusFilter, setVocabStatusFilter] = useState<
+    "all" | "owned" | "unowned"
+  >("all");
+  const [vocabPageByPack, setVocabPageByPack] = useState<Record<string, number>>({});
   const [selectedWord, setSelectedWord] = useState<
     | (WordMasterEntry &
         Partial<Pick<OwnedWord, "obtainCount" | "firstSnippet">> &
@@ -66,6 +74,28 @@ export default function CodexPage() {
     encounteredFilter
   );
 
+  const vocabLoading = activeTab === "vocab" && !vocabLoadDone;
+
+  useEffect(() => {
+    if (activeTab !== "vocab") return;
+    if (Object.keys(vocabPools).length > 0) return;
+    let cancelled = false;
+    loadAllVocabPacks()
+      .then((pools) => {
+        if (!cancelled) {
+          setVocabPools(pools);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setVocabLoadDone(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, vocabPools]);
+
   return (
     <div className="space-y-6">
       <section className="kaku-frame p-4 sm:p-5">
@@ -80,13 +110,19 @@ export default function CodexPage() {
         </p>
       </section>
 
-      <Tabs defaultValue="themes" className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-none border border-[#2E2822] bg-[#121016] p-1 group-data-horizontal/tabs:h-auto sm:flex sm:flex-wrap sm:justify-start">
           <TabsTrigger
             value="themes"
             className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#8A7348] data-[state=active]:bg-[#261E0E] data-[state=active]:text-[#E3B94E] sm:px-3 sm:text-xs"
           >
             テーマ別語彙図鑑
+          </TabsTrigger>
+          <TabsTrigger
+            value="vocab"
+            className="min-h-[34px] rounded-none border border-transparent px-2 py-1.5 font-serif text-[11px] data-[state=active]:border-[#4E8E70] data-[state=active]:bg-[#14261E] data-[state=active]:text-[#7AC7A2] sm:px-3 sm:text-xs"
+          >
+            新出語彙
           </TabsTrigger>
           <TabsTrigger
             value="album"
@@ -188,6 +224,186 @@ export default function CodexPage() {
                     );
                   })}
                 </div>
+              </div>
+            );
+          })}
+        </TabsContent>
+
+        {/* New Vocabulary Expansion Packs (v1, v2...) */}
+        <TabsContent value="vocab" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border border-[#2E2822] bg-[#121016] px-3.5 py-2.5 text-xs text-[#CFC8B8]">
+            <span>
+              新出語彙パックの収録語彙図鑑です。未獲得のカードは「？？？」として秘匿されます。
+            </span>
+            <div className="flex items-center gap-1 font-mono text-[11px]">
+              {(
+                [
+                  { id: "all", label: "すべて" },
+                  { id: "owned", label: "発見済み" },
+                  { id: "unowned", label: "未発見" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setVocabStatusFilter(opt.id);
+                    setVocabPageByPack({});
+                  }}
+                  className={`cursor-pointer border px-2 py-1 transition-colors ${
+                    vocabStatusFilter === opt.id
+                      ? "border-[#7AC7A2] bg-[#14261E] font-bold text-[#7AC7A2]"
+                      : "border-[#2E2822] bg-[#0B0A0E] text-[#968E7E] hover:text-[#ECE6D8]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {VOCAB_PACK_DEFS.map((vp) => {
+            const entries = vocabPools[vp.id] ?? [];
+            const totalCount =
+              entries.length > 0 ? entries.length : vp.expectedWordCount;
+            const collectedCount = entries.filter((e) =>
+              Boolean(save.ownedWords[e.term])
+            ).length;
+            const pct =
+              totalCount > 0 ? Math.round((collectedCount / totalCount) * 100) : 0;
+
+            const filteredEntries = entries.filter((e) => {
+              const isOwned = Boolean(save.ownedWords[e.term]);
+              if (vocabStatusFilter === "owned") return isOwned;
+              if (vocabStatusFilter === "unowned") return !isOwned;
+              return true;
+            });
+
+            const pageSize = 50;
+            const totalPages = Math.max(
+              1,
+              Math.ceil(filteredEntries.length / pageSize)
+            );
+            const currentPage = Math.min(
+              vocabPageByPack[vp.id] ?? 0,
+              totalPages - 1
+            );
+            const pageEntries = filteredEntries.slice(
+              currentPage * pageSize,
+              (currentPage + 1) * pageSize
+            );
+
+            return (
+              <div
+                key={vp.id}
+                className="space-y-3 border border-[#2E2822] bg-[#121016] p-4"
+              >
+                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                  <div>
+                    <h2 className="font-serif text-lg font-extrabold text-[#F7F3EA]">
+                      {vp.name}
+                    </h2>
+                    <p className="text-xs text-[#A89F8E]">{vp.description}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="font-mono text-xs font-bold text-[#7AC7A2]">
+                      {vocabLoading && entries.length === 0
+                        ? `読込中... / ${totalCount}`
+                        : `達成 ${collectedCount} / ${totalCount}（${pct}%）`}
+                    </div>
+                    <Link
+                      href={`/?mode=packs&pack=${vp.id}`}
+                      className="inline-flex items-center gap-1 border border-[#4E8E70] bg-[#14261E] px-2.5 py-1 font-mono text-[11px] font-bold text-[#7AC7A2] transition-colors hover:bg-[#1C382B]"
+                    >
+                      <PackageOpen className="h-3.5 w-3.5" />
+                      <span>このパックを引く</span>
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="h-1.5 w-full bg-[#0B0A0E]">
+                  <div
+                    style={{ width: `${pct}%` }}
+                    className="h-full bg-[#7AC7A2]"
+                  />
+                </div>
+
+                {vocabLoading && entries.length === 0 ? (
+                  <div className="border border-[#242028] bg-[#0B0A0E] p-6 text-center font-mono text-xs text-[#8E8678]">
+                    新出語彙パックデータを読み込み中...
+                  </div>
+                ) : filteredEntries.length === 0 ? (
+                  <div className="border border-[#242028] bg-[#0B0A0E] p-6 text-center text-xs text-[#8E8678]">
+                    該当するカードはありません。
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 md:grid-cols-8">
+                      {pageEntries.map((entry, idx) => {
+                        const owned = save.ownedWords[entry.term];
+                        const numberLabel = `#${String(
+                          currentPage * pageSize + idx + 1
+                        ).padStart(3, "0")}`;
+                        if (owned) {
+                          return (
+                            <WordCard
+                              key={entry.term}
+                              word={owned}
+                              compact
+                              onClick={() => setSelectedWord(owned)}
+                            />
+                          );
+                        }
+                        return (
+                          <div
+                            key={`${vp.id}_${entry.term}`}
+                            className="flex h-[118px] flex-col items-center justify-center border border-[#242028] bg-[#0B0A0E] p-2 text-center sm:h-[140px]"
+                          >
+                            <Lock className="mb-1 h-3.5 w-3.5 text-[#4A453C]" />
+                            <span className="font-serif text-xs text-[#6B6459]">
+                              ？？？
+                            </span>
+                            <span className="mt-1 font-mono text-[10px] text-[#4A453C]">
+                              {vocabStatusFilter === "all" ? numberLabel : "未発見"}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {totalPages > 1 && (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1 font-mono text-xs">
+                        {Array.from({ length: totalPages }, (_, pageIdx) => {
+                          const startNum = pageIdx * pageSize + 1;
+                          const endNum = Math.min(
+                            (pageIdx + 1) * pageSize,
+                            filteredEntries.length
+                          );
+                          const active = pageIdx === currentPage;
+                          return (
+                            <button
+                              key={pageIdx}
+                              type="button"
+                              onClick={() =>
+                                setVocabPageByPack((prev) => ({
+                                  ...prev,
+                                  [vp.id]: pageIdx,
+                                }))
+                              }
+                              className={`cursor-pointer border px-2.5 py-1 transition-colors ${
+                                active
+                                  ? "border-[#7AC7A2] bg-[#14261E] font-bold text-[#7AC7A2]"
+                                  : "border-[#2E2822] bg-[#0B0A0E] text-[#8E8678] hover:text-[#ECE6D8]"
+                              }`}
+                            >
+                              {startNum}〜{endNum}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             );
           })}

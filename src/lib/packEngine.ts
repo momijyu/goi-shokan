@@ -1,6 +1,7 @@
 "use client";
 
 import { THEME_PACKS, WORD_MASTER_LIST } from "@/data/words";
+import { getCachedVocabPackWords, VOCAB_PACK_DEFS } from "@/data/vocabPacks";
 import type { MinedCardResult } from "@/lib/analyzer";
 import type { Attribute, OwnedWord, Rank, WordMasterEntry } from "@/types/game";
 
@@ -17,6 +18,8 @@ export interface PackCatalogEntry {
   themeSlots: number;
   extraThemeChance: number;
   terms: string[];
+  isLazyVocabPack?: boolean;
+  expectedWordCount?: number;
 }
 
 const THEME_PACK_META: Record<
@@ -128,6 +131,22 @@ export const PACK_CATALOG: PackCatalogEntry[] = [
       terms: tp.terms,
     };
   }),
+  ...VOCAB_PACK_DEFS.map((vp) => ({
+    id: vp.id,
+    name: vp.name,
+    subtitle: vp.subtitle,
+    description: vp.description,
+    badgeLabel: vp.badgeLabel,
+    accentColor: vp.accentColor,
+    costPoints: vp.costPoints,
+    allowFreeDaily: vp.allowFreeDaily,
+    cardCount: vp.cardCount,
+    themeSlots: vp.cardCount,
+    extraThemeChance: 0,
+    terms: [],
+    isLazyVocabPack: true,
+    expectedWordCount: vp.expectedWordCount,
+  })),
 ];
 
 export function getPackCatalogEntry(packId: string): PackCatalogEntry {
@@ -206,25 +225,32 @@ function pickCardFromEntries(
 
 export function drawRandomPack(
   packId: string,
-  ownedWords: Record<string, OwnedWord>
+  ownedWords: Record<string, OwnedWord>,
+  customPool?: WordMasterEntry[]
 ): {
   pack: PackCatalogEntry;
   packCards: MinedCardResult[];
   attributeCounts: Record<Attribute, number>;
 } {
   const pack = getPackCatalogEntry(packId);
-  const themeEntries =
-    pack.id === "all_pack"
+  const lazyPool = pack.isLazyVocabPack
+    ? customPool ?? getCachedVocabPackWords(pack.id) ?? []
+    : null;
+  const themeEntries = lazyPool
+    ? lazyPool
+    : pack.id === "all_pack"
       ? WORD_MASTER_LIST
       : pack.terms
           .map((t) => MASTER_BY_TERM.get(t))
           .filter((w): w is WordMasterEntry => Boolean(w));
 
+  const fallbackPool = lazyPool && lazyPool.length > 0 ? lazyPool : WORD_MASTER_LIST;
   const picked: WordMasterEntry[] = [];
   const excludedTerms = new Set<string>();
 
   const slotCount = pack.cardCount;
   const extraThemeSlot =
+    !pack.isLazyVocabPack &&
     pack.id !== "all_pack" &&
     pack.themeSlots < slotCount &&
     Math.random() < pack.extraThemeChance
@@ -235,10 +261,10 @@ export function drawRandomPack(
   for (let i = 0; i < slotCount; i++) {
     const isThemeSlot = i < totalThemeSlots;
     const isGuaranteeSlot = i === slotCount - 1;
-    const sourcePool = isThemeSlot ? themeEntries : WORD_MASTER_LIST;
+    const sourcePool = isThemeSlot ? themeEntries : fallbackPool;
     const chosen =
       pickCardFromEntries(sourcePool, excludedTerms, ownedWords, isGuaranteeSlot) ??
-      pickCardFromEntries(WORD_MASTER_LIST, excludedTerms, ownedWords, false);
+      pickCardFromEntries(fallbackPool, excludedTerms, ownedWords, false);
     if (chosen) {
       excludedTerms.add(chosen.term);
       picked.push(chosen);
@@ -269,7 +295,8 @@ export function drawRandomPack(
 export function drawMultiPack(
   packId: string,
   ownedWords: Record<string, OwnedWord>,
-  packCount = 10
+  packCount = 10,
+  customPool?: WordMasterEntry[]
 ): {
   pack: PackCatalogEntry;
   packCards: MinedCardResult[];
@@ -288,7 +315,7 @@ export function drawMultiPack(
   };
 
   for (let i = 0; i < count; i++) {
-    const single = drawRandomPack(packId, simulatedOwned);
+    const single = drawRandomPack(packId, simulatedOwned, customPool);
     for (const card of single.packCards) {
       allCards.push(card);
       attributeCounts[card.entry.attribute] += 1;
