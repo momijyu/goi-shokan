@@ -90,9 +90,10 @@ above as far as the program is concerned.
 
 ## 2. SudachiDict (v20261015)
 - Compact lexicon derived from `small_lex.csv` and `core_lex.csv`: `public/dict/sudachi_lex.tsv.gz`
+- Expansion vocabulary packs derived from SudachiDict surface forms, POS tags, and readings: `public/packs/vocab_v*.json`
 - Repository: https://github.com/WorksApplications/SudachiDict
 - Licensed under the Apache License, Version 2.0 (`/APACHE-2.0.txt`).
-- Modification notice (Apache-2.0 Section 4(b)): `public/dict/sudachi_lex.tsv.gz` is a modified subset file created for this application by extracting surface forms, POS tags, lexicon tier, and readings from SudachiDict `small_lex.csv` and `core_lex.csv`. The compressed file retains an inline `#` modification notice header.
+- Modification notice (Apache-2.0 Section 4(b)): `public/dict/sudachi_lex.tsv.gz` and `public/packs/vocab_v*.json` are modified subset files created for this application by extracting surface forms, POS tags, lexicon tier, and readings from SudachiDict `small_lex.csv` and `core_lex.csv` (with game-specific card parameters added in `public/packs/vocab_v*.json`). The compressed lexicon file retains an inline `#` modification notice header.
 - Upstream `LEGAL` notice:
 
 ```text
@@ -293,4 +294,4 @@ This application also bundles open-source packages and fonts under their respect
 - `tailwindcss` (v4.3.3) — MIT License
 - `tw-animate-css` (v1.4.0) — MIT License (Luca Bosin)
 - Google Fonts (`Shippori Mincho`, `Noto Sans JP`, `JetBrains Mono`, `DotGothic16`) — SIL Open Font License, Version 1.1
-- Outbound word lookup links open `ja.wiktionary.org` in a separate browser tab; no Wiktionary content is bundled or redistributed.
+- Outbound word lookup links open `ja.wiktionary.org` in a separate browser tab; no Wiktionary content is bundled or redistributed in this repository. For entries missing from Japanese WordNet, the client may fetch brief extracts at runtime from the Japanese Wiktionary MediaWiki API (`ja.wiktionary.org`) and display them with attribution and a link to CC BY-SA 4.0 (`https://creativecommons.org/licenses/by-sa/4.0/`).

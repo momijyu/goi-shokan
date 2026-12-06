@@ -16,6 +16,10 @@ import {
   type MinedCardResult,
 } from "@/lib/analyzer";
 import {
+  loadAllVocabPacks,
+  loadVocabPackWords,
+} from "@/data/vocabPacks";
+import {
   drawMultiPack,
   drawRandomPack,
   getPackCatalogEntry,
@@ -34,7 +38,7 @@ import {
   hasDailyFreePackAvailable,
   updateDeckPoolInSave,
 } from "@/lib/storage";
-import type { Rank } from "@/types/game";
+import type { Rank, WordMasterEntry } from "@/types/game";
 
 function parseLocalDevCrystalCommand(rawText: string): number | null {
   if (typeof window === "undefined") return null;
@@ -109,6 +113,7 @@ export default function SummonHallPage() {
   const [selectedCard, setSelectedCard] = useState<MinedCardResult | null>(
     null
   );
+  const [vocabPools, setVocabPools] = useState<Record<string, WordMasterEntry[]>>({});
 
   const packPoints = hydrated ? getPackPoints(save) : 0;
   const dailyFreeAvailable = hydrated ? hasDailyFreePackAvailable(save) : false;
@@ -121,6 +126,25 @@ export default function SummonHallPage() {
     window.addEventListener("goi-open-pack-tab", onOpenPackTab);
     return () => window.removeEventListener("goi-open-pack-tab", onOpenPackTab);
   }, []);
+
+  useEffect(() => {
+    if (
+      summonTab !== "packs" &&
+      summonTab !== "packs10" &&
+      !highlightedPackId?.startsWith("vocab_")
+    ) {
+      return;
+    }
+    let cancelled = false;
+    loadAllVocabPacks().then((pools) => {
+      if (!cancelled) {
+        setVocabPools(pools);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [summonTab, highlightedPackId]);
 
   const handleMine = async () => {
     if (loading) return;
@@ -184,7 +208,7 @@ export default function SummonHallPage() {
     }
   };
 
-  const handleOpenThemePack = (packId: string, requestedCount?: 1 | 10) => {
+  const handleOpenThemePack = async (packId: string, requestedCount?: 1 | 10) => {
     if (loading) return;
     const entry = getPackCatalogEntry(packId);
     const count: 1 | 10 = requestedCount ?? (summonTab === "packs10" ? 10 : 1);
@@ -201,10 +225,33 @@ export default function SummonHallPage() {
     setDuplicateNotice(false);
     setHighlightedPackId(entry.id);
 
+    let customPool: WordMasterEntry[] | undefined;
+    if (entry.isLazyVocabPack) {
+      const existingPool = vocabPools[entry.id];
+      if (existingPool && existingPool.length > 0) {
+        customPool = existingPool;
+      } else {
+        setLoading(true);
+        try {
+          const loaded = await loadVocabPackWords(entry.id);
+          if (loaded.length === 0) {
+            setErrorMsg(
+              "新出語彙パックデータの読み込みに失敗しました。再試行してください。"
+            );
+            return;
+          }
+          setVocabPools((prev) => ({ ...prev, [entry.id]: loaded }));
+          customPool = loaded;
+        } finally {
+          setLoading(false);
+        }
+      }
+    }
+
     const drawn =
       count > 1
-        ? drawMultiPack(entry.id, save.ownedWords, count)
-        : drawRandomPack(entry.id, save.ownedWords);
+        ? drawMultiPack(entry.id, save.ownedWords, count, customPool)
+        : drawRandomPack(entry.id, save.ownedWords, customPool);
     const applied = applyRandomPackToSave(save, drawn.packCards, {
       useFreeDaily,
       pointCost: entry.costPoints,
@@ -217,7 +264,9 @@ export default function SummonHallPage() {
     setUpgradedTerms(applied.upgradedTerms);
     setResult({
       packCards: drawn.packCards,
-      totalExtractedWords: entry.terms.length,
+      totalExtractedWords: entry.isLazyVocabPack
+        ? customPool?.length ?? entry.expectedWordCount ?? 200
+        : entry.terms.length,
       attributeCounts: drawn.attributeCounts,
       repeatedTerms: [],
       hasPredicate: true,
@@ -511,9 +560,21 @@ export default function SummonHallPage() {
           {/* Physical Booster Pack Display Shelf */}
           <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
             {PACK_CATALOG.map((pack) => {
-              const collected = pack.terms.filter((t) =>
-                Boolean(save.ownedWords[t])
-              ).length;
+              const lazyPool = pack.isLazyVocabPack
+                ? vocabPools[pack.id]
+                : undefined;
+              const totalCount = pack.isLazyVocabPack
+                ? lazyPool?.length ?? pack.expectedWordCount ?? 200
+                : pack.terms.length;
+              const collected = pack.isLazyVocabPack
+                ? lazyPool
+                  ? lazyPool.filter((w) => Boolean(save.ownedWords[w.term])).length
+                  : null
+                : pack.terms.filter((t) => Boolean(save.ownedWords[t])).length;
+              const progressText =
+                collected !== null
+                  ? `${collected}/${totalCount}`
+                  : `.../${totalCount}`;
               const isFree =
                 !isTenPullShelf && pack.allowFreeDaily && dailyFreeAvailable;
               const neededPoints = pack.costPoints * shelfPackCount;
@@ -524,7 +585,7 @@ export default function SummonHallPage() {
                 <button
                   key={`${summonTab}_${pack.id}`}
                   type="button"
-                  disabled={!affordable}
+                  disabled={!affordable || loading}
                   onClick={() => handleOpenThemePack(pack.id, shelfPackCount)}
                   className={`group flex flex-col items-center gap-2 text-center transition-transform ${
                     affordable
@@ -552,7 +613,7 @@ export default function SummonHallPage() {
                       cardCount={4 * shelfPackCount}
                       accentColor={pack.accentColor}
                       isFree={isFree}
-                      progressText={`${collected}/${pack.terms.length}`}
+                      progressText={progressText}
                       size="shelf"
                     />
                   </div>

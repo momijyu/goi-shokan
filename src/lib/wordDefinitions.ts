@@ -4,7 +4,7 @@ import { getDictFileUrl } from "@/lib/dictConfig";
 
 export interface WordDefinitionLookupResult {
   defs: string[];
-  source: "wordnet" | "derived" | null;
+  source: "wordnet" | "derived" | "wiktionary" | null;
 }
 
 /**
@@ -69,6 +69,141 @@ const ORTHOGRAPHY_ALIASES: Record<string, string[]> = {
   生贄: ["生け贄", "犠牲"],
 };
 
+const wiktionaryCache = new Map<string, string[]>();
+
+const WIKTIONARY_STOP_SECTIONS = new Set([
+  "中国語",
+  "朝鮮語",
+  "韓国語",
+  "英語",
+  "古典日本語",
+  "翻訳",
+  "関連語",
+  "類義語",
+  "対義語",
+  "参照",
+  "脚注",
+  "出典",
+  "参考文献",
+  "活用",
+  "発音",
+  "異表記",
+  "諸言語への影響",
+]);
+
+const WIKTIONARY_SKIP_HEADERS = new Set([
+  "日本語",
+  "名詞",
+  "固有名詞",
+  "代名詞",
+  "動詞",
+  "形容詞",
+  "形容動詞",
+  "副詞",
+  "連体詞",
+  "接続詞",
+  "感動詞",
+  "助詞",
+  "助動詞",
+  "接頭辞",
+  "接尾辞",
+  "成句",
+  "熟語",
+  "慣用句",
+  "語源",
+  "用法",
+  "和語の漢字表記",
+]);
+
+function extractJapaneseWiktionaryDefs(extract: string, term: string): string[] {
+  const lines = extract.split("\n").map((l) => l.trim());
+  let inJapanese = !lines.includes("日本語");
+  let skipSubsection = false;
+  const defs: string[] = [];
+
+  for (const line of lines) {
+    if (!line) continue;
+    if (line === "日本語") {
+      inJapanese = true;
+      skipSubsection = false;
+      continue;
+    }
+    if (!inJapanese) continue;
+
+    if (WIKTIONARY_STOP_SECTIONS.has(line)) {
+      if (line === "中国語" || line === "朝鮮語" || line === "韓国語" || line === "英語") {
+        break;
+      }
+      skipSubsection = true;
+      continue;
+    }
+    if (WIKTIONARY_SKIP_HEADERS.has(line)) {
+      skipSubsection = line === "語源" || line === "用法";
+      continue;
+    }
+    if (skipSubsection) continue;
+
+    // Skip headword echo lines (e.g. "一刀両断（いっとうりょうだん）") and meta notices
+    if (
+      line === term ||
+      line.startsWith(`${term}（`) ||
+      line.startsWith(`${term}(`) ||
+      line.startsWith(`${term} `) ||
+      line.endsWith("も参照。") ||
+      line.startsWith("（") ||
+      line.startsWith("「") ||
+      line.startsWith("『") ||
+      line.startsWith("*") ||
+      line.startsWith("・") ||
+      /^(類義語|対義語|関連語|発音|活用|例文|用例)[:：]/.test(line)
+    ) {
+      continue;
+    }
+    // Skip literary quote citations like "...（太宰治『...』）"
+    if (/（[^）]*『[^』]+』[^）]*）$/.test(line)) {
+      continue;
+    }
+    if (line.length < 4) continue;
+
+    const cleaned = line.length > 120 ? `${line.slice(0, 118)}…` : line;
+    if (!defs.includes(cleaned)) {
+      defs.push(cleaned);
+    }
+    if (defs.length >= 3) break;
+  }
+
+  return defs;
+}
+
+async function lookupWiktionaryDefinitions(term: string): Promise<string[]> {
+  if (typeof window === "undefined") return [];
+  const cached = wiktionaryCache.get(term);
+  if (cached) return cached;
+
+  try {
+    const url = `https://ja.wiktionary.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(
+      term
+    )}&origin=*&format=json`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      query?: { pages?: Record<string, { missing?: string; extract?: string }> };
+    };
+    const pages = data.query?.pages;
+    if (!pages) return [];
+    const page = Object.values(pages)[0];
+    if (!page || "missing" in page || !page.extract) {
+      wiktionaryCache.set(term, []);
+      return [];
+    }
+    const defs = extractJapaneseWiktionaryDefs(page.extract, term);
+    wiktionaryCache.set(term, defs);
+    return defs;
+  } catch {
+    return [];
+  }
+}
+
 export async function lookupWordDefinitions(
   term: string
 ): Promise<WordDefinitionLookupResult> {
@@ -105,6 +240,12 @@ export async function lookupWordDefinitions(
         };
       }
     }
+  }
+
+  // On-demand fallback via Japanese Wiktionary MediaWiki API (not bundled in repo)
+  const wiktDefs = await lookupWiktionaryDefinitions(term);
+  if (wiktDefs.length > 0) {
+    return { defs: wiktDefs, source: "wiktionary" };
   }
 
   return { defs: [], source: null };
