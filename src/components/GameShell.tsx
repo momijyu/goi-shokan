@@ -348,7 +348,7 @@ export function GameShell({ children }: { children: React.ReactNode }) {
                           onChange={(e) => setGuestNameInput(e.target.value)}
                           maxLength={16}
                           placeholder="例：言霊の旅人（空欄で「名無しの召喚士」）"
-                          className="w-full border border-[#3A332A] bg-[#0B0A0E] px-3 py-2 text-sm text-[#ECE6D8] placeholder:text-xs placeholder:text-[#6B6458] focus:border-[#D4AF37] focus:outline-none"
+                          className="w-full border border-[#3A332A] bg-[#0B0A0E] px-3 py-2 text-base text-[#ECE6D8] placeholder:text-xs placeholder:text-[#6B6458] focus:border-[#D4AF37] focus:outline-none sm:text-sm"
                         />
                         <button
                           type="submit"
