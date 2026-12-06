@@ -162,7 +162,7 @@ export function WordFilterBar({
           value={value.search}
           onChange={(e) => update({ search: e.target.value })}
           placeholder="単語・読み・効果で検索..."
-          className="h-8 w-full border border-[#3A332A] bg-[#141218] pr-2.5 pl-8 text-xs text-[#ECE6D8] placeholder:text-[#787166] focus:border-[#D4AF37] focus:outline-none"
+          className="h-9 w-full border border-[#3A332A] bg-[#141218] pr-2.5 pl-8 text-base text-[#ECE6D8] placeholder:text-xs placeholder:text-[#787166] focus:border-[#D4AF37] focus:outline-none sm:h-8 sm:text-xs"
         />
       </div>
 

@@ -393,7 +393,7 @@ export default function DeckPage() {
                 onChange={(e) => setPresetNameInput(e.target.value)}
                 maxLength={20}
                 placeholder={`プリセット名（空欄なら「プリセット ${presets.length + 1}」）`}
-                className="flex-1 border border-[#3A332A] bg-[#0B0A0E] px-3 py-1.5 text-xs text-[#F2ECE0] placeholder:text-[#787166] focus:border-[#D4AF37] focus:outline-none"
+                className="flex-1 border border-[#3A332A] bg-[#0B0A0E] px-3 py-1.5 text-base text-[#F2ECE0] placeholder:text-xs placeholder:text-[#787166] focus:border-[#D4AF37] focus:outline-none sm:text-xs"
               />
               <button
                 type="submit"

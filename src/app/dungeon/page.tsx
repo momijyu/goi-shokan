@@ -1091,7 +1091,7 @@ export default function DungeonPage() {
                         maxLength={2500}
                         rows={3}
                         placeholder="戦闘に使う1つの文章を入力してください（6語以上・最大2,500文字）..."
-                        className="w-full resize-y border border-[#322C26] bg-[#0B0A0E] p-2.5 text-xs leading-relaxed text-[#F2ECE0] placeholder:text-[#787166] focus:border-[#D4AF37] focus:outline-none"
+                        className="w-full resize-y border border-[#322C26] bg-[#0B0A0E] p-2.5 text-base leading-relaxed text-[#F2ECE0] placeholder:text-xs placeholder:text-[#787166] focus:border-[#D4AF37] focus:outline-none sm:text-xs"
                       />
                       <div className="flex items-center justify-between font-mono text-[10px] text-[#968E7E]">
                         <span>文字数: {impromptuText.length} / 2,500</span>
@@ -3212,7 +3212,7 @@ export default function DungeonPage() {
 
       {/* Current Battle Deck / Draw / Discard Modal */}
       <Dialog open={deckModalOpen} onOpenChange={setDeckModalOpen}>
-        <DialogContent className="rounded-none border border-[#8A7348] bg-[#121016] text-[#ECE6D8] sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-none border border-[#8A7348] bg-[#121016] text-[#ECE6D8] sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="font-serif text-lg font-bold text-[#F2ECE0]">
               現在のデッキ・山札確認
@@ -3320,7 +3320,7 @@ export default function DungeonPage() {
 
       {/* Mobile HUD & Battle Log Modal */}
       <Dialog open={hudModalOpen} onOpenChange={setHudModalOpen}>
-        <DialogContent className="rounded-none border border-[#8A7348] bg-[#121016] text-[#ECE6D8] sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-none border border-[#8A7348] bg-[#121016] text-[#ECE6D8] sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-serif text-lg font-bold text-[#F2ECE0]">
               現在の戦況・倍率と戦闘履歴
