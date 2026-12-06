@@ -50,9 +50,9 @@ export const VOCAB_PACK_DEFS: VocabPackDef[] = [
     id: "vocab_v1",
     version: 1,
     name: "新出語彙パック v1",
-    subtitle: "未知の言葉と出会う拡張パック第1弾（200語）",
+    subtitle: "未知の言葉と出会う拡張パック第1弾",
     description:
-      "200語の新出語彙から4枚を召喚する拡張パック第1弾。なじみある語から希少な難語まで幅広く収録。",
+      "なじみある語から希少な難語まで幅広く収録した新出語彙パック第1弾。",
     badgeLabel: "新出語彙・v1",
     accentColor: "#7AC7A2",
     costPoints: 100,
@@ -60,6 +60,21 @@ export const VOCAB_PACK_DEFS: VocabPackDef[] = [
     cardCount: 4,
     expectedWordCount: 200,
     jsonPath: "/packs/vocab_v1.json",
+  },
+  {
+    id: "vocab_v2",
+    version: 2,
+    name: "新出語彙パック v2",
+    subtitle: "未知の言葉と出会う拡張パック第2弾",
+    description:
+      "日常の周辺語から深淵の難語まで幅広く収録した新出語彙パック第2弾。",
+    badgeLabel: "新出語彙・v2",
+    accentColor: "#69A3D9",
+    costPoints: 100,
+    allowFreeDaily: true,
+    cardCount: 4,
+    expectedWordCount: 200,
+    jsonPath: "/packs/vocab_v2.json",
   },
 ];
 

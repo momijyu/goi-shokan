@@ -13,6 +13,7 @@ const PACK_KANJI_MAP: Record<string, string> = {
   maniac_pack: "異",
   mining_pack: "言",
   vocab_v1: "壱",
+  vocab_v2: "弐",
 };
 
 interface BoosterPackArtProps {

@@ -528,8 +528,93 @@ export default function SummonHallPage() {
       ) : (() => {
         const isTenPullShelf = summonTab === "packs10";
         const shelfPackCount: 1 | 10 = isTenPullShelf ? 10 : 1;
+        const vocabSeriesPacks = PACK_CATALOG.filter((p) => p.isLazyVocabPack);
+        const standardPacks = PACK_CATALOG.filter((p) => !p.isLazyVocabPack);
+
+        const renderPackCard = (pack: (typeof PACK_CATALOG)[number]) => {
+          const lazyPool = pack.isLazyVocabPack
+            ? vocabPools[pack.id]
+            : undefined;
+          const totalCount = pack.isLazyVocabPack
+            ? lazyPool?.length ?? pack.expectedWordCount ?? 200
+            : pack.terms.length;
+          const collected = pack.isLazyVocabPack
+            ? lazyPool
+              ? lazyPool.filter((w) => Boolean(save.ownedWords[w.term])).length
+              : null
+            : pack.terms.filter((t) => Boolean(save.ownedWords[t])).length;
+          const progressText =
+            collected !== null
+              ? `${collected}/${totalCount}`
+              : `.../${totalCount}`;
+          const isFree =
+            !isTenPullShelf && pack.allowFreeDaily && dailyFreeAvailable;
+          const neededPoints = pack.costPoints * shelfPackCount;
+          const affordable = isFree || packPoints >= neededPoints;
+          const isFocused = highlightedPackId === pack.id;
+
+          return (
+            <button
+              key={`${summonTab}_${pack.id}`}
+              type="button"
+              disabled={!affordable || loading}
+              onClick={() => handleOpenThemePack(pack.id, shelfPackCount)}
+              className={`group flex flex-col items-center gap-2 text-center transition-transform ${
+                affordable
+                  ? "cursor-pointer hover:-translate-y-1"
+                  : "cursor-not-allowed opacity-55"
+              }`}
+            >
+              <div
+                style={
+                  isFocused
+                    ? { boxShadow: `0 0 0 2px ${pack.accentColor}` }
+                    : undefined
+                }
+                className="w-full rounded-[6px]"
+              >
+                <BoosterPackArt
+                  packId={pack.id}
+                  title={pack.name}
+                  subtitle={pack.subtitle}
+                  badgeText={
+                    isTenPullShelf
+                      ? `10連・${pack.badgeLabel}`
+                      : pack.badgeLabel
+                  }
+                  cardCount={4 * shelfPackCount}
+                  accentColor={pack.accentColor}
+                  isFree={isFree}
+                  progressText={progressText}
+                  size="shelf"
+                />
+              </div>
+
+              <span
+                className={`font-mono text-xs font-bold tracking-wide ${
+                  isFree
+                    ? "text-[#7AC7A2]"
+                    : affordable
+                      ? "text-[#D4B158] group-hover:text-[#F4D06F]"
+                      : "text-[#6E675C]"
+                }`}
+              >
+                {isFree
+                  ? "本日無料で開封"
+                  : isTenPullShelf
+                    ? affordable
+                      ? `${neededPoints} pt で10連`
+                      : `${neededPoints} pt（不足）`
+                    : affordable
+                      ? `${neededPoints} pt で開封`
+                      : `${neededPoints} pt（不足）`}
+              </span>
+            </button>
+          );
+        };
+
         return (
-        <section className="space-y-4">
+        <section className="space-y-5">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
               <h2 className="font-serif text-lg font-extrabold text-[#F7F3EA]">
@@ -557,89 +642,32 @@ export default function SummonHallPage() {
             </p>
           )}
 
-          {/* Physical Booster Pack Display Shelf */}
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
-            {PACK_CATALOG.map((pack) => {
-              const lazyPool = pack.isLazyVocabPack
-                ? vocabPools[pack.id]
-                : undefined;
-              const totalCount = pack.isLazyVocabPack
-                ? lazyPool?.length ?? pack.expectedWordCount ?? 200
-                : pack.terms.length;
-              const collected = pack.isLazyVocabPack
-                ? lazyPool
-                  ? lazyPool.filter((w) => Boolean(save.ownedWords[w.term])).length
-                  : null
-                : pack.terms.filter((t) => Boolean(save.ownedWords[t])).length;
-              const progressText =
-                collected !== null
-                  ? `${collected}/${totalCount}`
-                  : `.../${totalCount}`;
-              const isFree =
-                !isTenPullShelf && pack.allowFreeDaily && dailyFreeAvailable;
-              const neededPoints = pack.costPoints * shelfPackCount;
-              const affordable = isFree || packPoints >= neededPoints;
-              const isFocused = highlightedPackId === pack.id;
+          {/* Upper Shelf: New Vocabulary Expansion Series (v1, v2...) */}
+          {vocabSeriesPacks.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-[11px] font-bold tracking-wider text-[#7AC7A2]">
+                  新出語彙シリーズ
+                </span>
+                <div className="h-px flex-1 bg-[#2C2520]" />
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+                {vocabSeriesPacks.map(renderPackCard)}
+              </div>
+            </div>
+          )}
 
-              return (
-                <button
-                  key={`${summonTab}_${pack.id}`}
-                  type="button"
-                  disabled={!affordable || loading}
-                  onClick={() => handleOpenThemePack(pack.id, shelfPackCount)}
-                  className={`group flex flex-col items-center gap-2 text-center transition-transform ${
-                    affordable
-                      ? "cursor-pointer hover:-translate-y-1"
-                      : "cursor-not-allowed opacity-55"
-                  }`}
-                >
-                  <div
-                    style={
-                      isFocused
-                        ? { boxShadow: `0 0 0 2px ${pack.accentColor}` }
-                        : undefined
-                    }
-                    className="w-full rounded-[6px]"
-                  >
-                    <BoosterPackArt
-                      packId={pack.id}
-                      title={pack.name}
-                      subtitle={pack.subtitle}
-                      badgeText={
-                        isTenPullShelf
-                          ? `10連・${pack.badgeLabel}`
-                          : pack.badgeLabel
-                      }
-                      cardCount={4 * shelfPackCount}
-                      accentColor={pack.accentColor}
-                      isFree={isFree}
-                      progressText={progressText}
-                      size="shelf"
-                    />
-                  </div>
-
-                  <span
-                    className={`font-mono text-xs font-bold tracking-wide ${
-                      isFree
-                        ? "text-[#7AC7A2]"
-                        : affordable
-                          ? "text-[#D4B158] group-hover:text-[#F4D06F]"
-                          : "text-[#6E675C]"
-                    }`}
-                  >
-                    {isFree
-                      ? "本日無料で開封"
-                      : isTenPullShelf
-                        ? affordable
-                          ? `${neededPoints} pt で10連`
-                          : `${neededPoints} pt（不足）`
-                        : affordable
-                          ? `${neededPoints} pt で開封`
-                          : `${neededPoints} pt（不足）`}
-                  </span>
-                </button>
-              );
-            })}
+          {/* Lower Shelf: Basic All-Pack & Theme Packs */}
+          <div className="space-y-3 border-t border-[#2C2520] pt-5">
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-[11px] font-bold tracking-wider text-[#A89262]">
+                基本・テーマ別パック
+              </span>
+              <div className="h-px flex-1 bg-[#2C2520]" />
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+              {standardPacks.map(renderPackCard)}
+            </div>
           </div>
         </section>
         );
