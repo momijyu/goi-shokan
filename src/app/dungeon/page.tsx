@@ -471,6 +471,11 @@ export default function DungeonPage() {
         reachedFloor: finalRun.floor,
         maxDamage: finalRun.maxDamageDealt,
         relicIds: finalRun.relicIds,
+        runProof: {
+          deckSize: finalRun.deck.length,
+          relicCount: finalRun.relicIds.length,
+          encounteredEnemyCount: finalRun.encounteredEnemyIds.length,
+        },
       });
     }
   };

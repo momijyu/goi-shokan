@@ -1,6 +1,12 @@
 "use client";
 
 import { getTodayJstDateKey } from "@/lib/bignum";
+import { getValidationCatalog } from "@/lib/rankingCatalog";
+import {
+  detectSuspiciousRun,
+  validateRunConsistency,
+  type RunProofSummary,
+} from "@/lib/rankingValidation";
 import type { RunHistoryEntry } from "@/types/game";
 
 export const GAME_RANKING_VERSION = "1.0.0";
@@ -129,17 +135,36 @@ export interface SubmitRankingInput {
   maxDamage: number;
   relicIds: string[];
   gameVersion?: string;
+  runProof?: RunProofSummary;
+}
+
+function isMissingAntiCheatColumnError(status: number, body: string): boolean {
+  if (status !== 400 && status !== 404) return false;
+  return (
+    body.includes("is_flagged") ||
+    body.includes("suspect_reason") ||
+    body.includes("run_proof")
+  );
 }
 
 async function formatSupabaseHttpError(
   res: Response,
-  stageId?: string
+  stageId?: string,
+  preReadBody?: string
 ): Promise<string> {
   if (res.status === 400) {
     try {
-      const body = await res.text();
+      const body = preReadBody ?? (await res.text());
       if (body.includes("game_version")) {
         return "HTTP 400（Supabase側のバージョン列マイグレーション未適用）";
+      }
+      if (
+        body.includes("cleared") ||
+        body.includes("daily_date") ||
+        body.includes("run_id") ||
+        body.includes("relic")
+      ) {
+        return "HTTP 400（記録データの整合性チェックで拒否されました）";
       }
     } catch {
       // Ignore response read failure and fall back below
@@ -163,14 +188,21 @@ export async function submitRankingScore(
     return { ok: false, error: "ダメージ記録なし" };
   }
 
+  const catalog = getValidationCatalog();
+  const consistency = validateRunConsistency(input, catalog);
+  if (!consistency.ok) {
+    return { ok: false, error: `送信拒否（${consistency.message}）` };
+  }
+
   const trimmedName = input.playerName.trim().slice(0, 16) || "名無しの召喚士";
   const isInf = !Number.isFinite(input.maxDamage) && input.maxDamage > 0;
   const numericDamage = isInf
     ? MAX_FINITE_DB_DAMAGE
     : Math.min(MAX_FINITE_DB_DAMAGE, Math.max(0, Math.floor(input.maxDamage)));
+  const suspect = detectSuspiciousRun(input, input.runProof);
 
-  const payload = {
-    run_id: input.runId,
+  const legacyPayload = {
+    run_id: input.runId.trim(),
     player_name: trimmedName,
     stage_id: input.stageId,
     stage_name: input.stageName.slice(0, 40),
@@ -184,21 +216,44 @@ export async function submitRankingScore(
     game_version: input.gameVersion?.trim() || GAME_RANKING_VERSION,
   };
 
+  const extendedPayload = {
+    ...legacyPayload,
+    is_flagged: suspect.isFlagged,
+    suspect_reason: suspect.reasons.length > 0 ? suspect.reasons.join(",") : null,
+    run_proof: input.runProof ?? {},
+  };
+
   try {
-    const res = await fetch(`${cfg.url}/rest/v1/rankings?on_conflict=run_id`, {
-      method: "POST",
-      headers: buildSupabaseHeaders(cfg.key, {
-        Prefer: "return=minimal,resolution=ignore-duplicates",
-      }),
-      body: JSON.stringify(payload),
+    const endpoint = `${cfg.url}/rest/v1/rankings?on_conflict=run_id`;
+    const headers = buildSupabaseHeaders(cfg.key, {
+      Prefer: "return=minimal,resolution=ignore-duplicates",
     });
-    if (!res.ok) {
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(extendedPayload),
+    });
+    if (res.ok) return { ok: true };
+
+    const errBody = await res.text().catch(() => "");
+    if (isMissingAntiCheatColumnError(res.status, errBody)) {
+      const retry = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(legacyPayload),
+      });
+      if (retry.ok) return { ok: true };
       return {
         ok: false,
-        error: await formatSupabaseHttpError(res, input.stageId),
+        error: await formatSupabaseHttpError(retry, input.stageId),
       };
     }
-    return { ok: true };
+
+    return {
+      ok: false,
+      error: await formatSupabaseHttpError(res, input.stageId, errBody),
+    };
   } catch {
     return { ok: false, error: "通信エラー" };
   }
@@ -283,66 +338,120 @@ export async function fetchRankings(options?: {
   const cfg = getSupabaseConfig();
   if (!cfg) return { entries: [], error: "Supabase未設定" };
 
-  const params = new URLSearchParams({
-    select:
-      "id,run_id,player_name,stage_id,stage_name,is_daily,daily_date,cleared,reached_floor,is_inf,max_damage,relic_ids,game_version,created_at",
-    order: "is_inf.desc,max_damage.desc,reached_floor.desc,created_at.asc",
-    limit: String(options?.limit ?? 50),
-  });
+  const buildFetchParams = (filterFlagged: boolean) => {
+    const params = new URLSearchParams({
+      select:
+        "id,run_id,player_name,stage_id,stage_name,is_daily,daily_date,cleared,reached_floor,is_inf,max_damage,relic_ids,game_version,created_at",
+      order: "is_inf.desc,max_damage.desc,reached_floor.desc,created_at.asc",
+      limit: String(options?.limit ?? 50),
+    });
 
-  const versionFilter = options?.version ?? GAME_RANKING_VERSION;
-  if (versionFilter !== "all") {
-    params.append("game_version", `eq.${versionFilter}`);
-  }
-
-  const genre = options?.genre ?? "all";
-  if (genre === "daily") {
-    params.append("is_daily", "eq.true");
-    if (options?.dailyScope !== "all") {
-      params.append("daily_date", `eq.${options?.dailyDate ?? getTodayJstDateKey()}`);
+    if (filterFlagged) {
+      params.append("is_flagged", "eq.false");
     }
-  } else if (genre === "random") {
-    params.append("is_daily", "eq.false");
-    params.append("stage_id", "eq.stage_random");
-  } else if (genre === "impromptu") {
-    params.append("is_daily", "eq.false");
-    params.append("stage_id", "eq.stage_impromptu");
-  } else if (genre === "standard") {
-    params.append("is_daily", "eq.false");
-    if (options?.stageId && options.stageId !== "all") {
+
+    const versionFilter = options?.version ?? GAME_RANKING_VERSION;
+    if (versionFilter !== "all") {
+      params.append("game_version", `eq.${versionFilter}`);
+    }
+
+    const genre = options?.genre ?? "all";
+    if (genre === "daily") {
+      params.append("is_daily", "eq.true");
+      if (options?.dailyScope !== "all") {
+        params.append("daily_date", `eq.${options?.dailyDate ?? getTodayJstDateKey()}`);
+      }
+    } else if (genre === "random") {
+      params.append("is_daily", "eq.false");
+      params.append("stage_id", "eq.stage_random");
+    } else if (genre === "impromptu") {
+      params.append("is_daily", "eq.false");
+      params.append("stage_id", "eq.stage_impromptu");
+    } else if (genre === "standard") {
+      params.append("is_daily", "eq.false");
+      if (options?.stageId && options.stageId !== "all") {
+        params.append("stage_id", `eq.${options.stageId}`);
+      } else {
+        params.append("stage_id", "in.(stage_1,stage_2,stage_3)");
+      }
+    } else if (options?.stageId && options.stageId !== "all") {
       params.append("stage_id", `eq.${options.stageId}`);
-    } else {
-      params.append("stage_id", "in.(stage_1,stage_2,stage_3)");
     }
-  } else if (options?.stageId && options.stageId !== "all") {
-    params.append("stage_id", `eq.${options.stageId}`);
-  }
+    return params;
+  };
 
   try {
-    const res = await fetch(`${cfg.url}/rest/v1/rankings?${params.toString()}`, {
-      method: "GET",
-      headers: buildSupabaseHeaders(cfg.key),
-      cache: "no-store",
-    });
+    let res = await fetch(
+      `${cfg.url}/rest/v1/rankings?${buildFetchParams(true).toString()}`,
+      {
+        method: "GET",
+        headers: buildSupabaseHeaders(cfg.key),
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      if (isMissingAntiCheatColumnError(res.status, errBody)) {
+        res = await fetch(
+          `${cfg.url}/rest/v1/rankings?${buildFetchParams(false).toString()}`,
+          {
+            method: "GET",
+            headers: buildSupabaseHeaders(cfg.key),
+            cache: "no-store",
+          }
+        );
+      } else {
+        return {
+          entries: [],
+          error: await formatSupabaseHttpError(res, undefined, errBody),
+        };
+      }
+    }
     if (!res.ok) {
       return { entries: [], error: await formatSupabaseHttpError(res) };
     }
     const rows = (await res.json()) as RawRankingRow[];
-    const entries: RankingEntry[] = rows.map((row) => ({
-      id: row.id,
-      runId: row.run_id,
-      playerName: row.player_name,
-      stageId: row.stage_id,
-      stageName: row.stage_name,
-      isDaily: row.is_daily,
-      dailyDate: row.daily_date,
-      cleared: row.cleared,
-      reachedFloor: row.reached_floor,
-      maxDamage: row.is_inf ? Infinity : row.max_damage,
-      relicIds: Array.isArray(row.relic_ids) ? row.relic_ids : [],
-      gameVersion: row.game_version ?? "legacy",
-      createdAt: row.created_at,
-    }));
+    const catalog = getValidationCatalog();
+    const entries: RankingEntry[] = [];
+    for (const row of rows) {
+      const relicIds = Array.isArray(row.relic_ids) ? row.relic_ids : [];
+      const maxDamage = row.is_inf ? Infinity : row.max_damage;
+      const consistency = validateRunConsistency(
+        {
+          runId: row.run_id,
+          playerName: row.player_name,
+          stageId: row.stage_id,
+          stageName: row.stage_name,
+          isDaily: row.is_daily,
+          dailyDate: row.daily_date,
+          cleared: row.cleared,
+          reachedFloor: row.reached_floor,
+          maxDamage,
+          relicIds,
+          gameVersion: row.game_version ?? undefined,
+        },
+        catalog
+      );
+      if (!consistency.ok) continue;
+      if (detectSuspiciousRun({ reachedFloor: row.reached_floor, maxDamage, relicIds, cleared: row.cleared }).isFlagged) {
+        continue;
+      }
+      entries.push({
+        id: row.id,
+        runId: row.run_id,
+        playerName: row.player_name,
+        stageId: row.stage_id,
+        stageName: row.stage_name,
+        isDaily: row.is_daily,
+        dailyDate: row.daily_date,
+        cleared: row.cleared,
+        reachedFloor: row.reached_floor,
+        maxDamage,
+        relicIds,
+        gameVersion: row.game_version ?? "legacy",
+        createdAt: row.created_at,
+      });
+    }
     return { entries };
   } catch {
     return { entries: [], error: "通信エラー" };
