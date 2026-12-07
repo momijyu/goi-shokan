@@ -10,6 +10,12 @@ import { createProceduralCard, type MinedCardResult } from "@/lib/analyzer";
 import type { RunState } from "@/lib/battleEngine";
 import { getTodayJstDateKey, hashStringToSeed } from "@/lib/bignum";
 import { getRunRankingBucketKey } from "@/lib/rankings";
+import { getValidationCatalog, VALID_RELIC_ID_SET } from "@/lib/rankingCatalog";
+import {
+  sanitizeRelicIds,
+  sanitizeRunHistoryEntry,
+  VALID_STAGE_IDS,
+} from "@/lib/rankingValidation";
 import {
   formatSkillDescription,
   type DeckPreset,
@@ -241,11 +247,11 @@ export function loadSaveData(): PlayerSaveData {
     }
     const parsed = parseWithInfinity<Partial<PlayerSaveData>>(raw);
     const defaults = createInitialSaveData();
+    const validationCatalog = getValidationCatalog();
     const safeHistories = Array.isArray(parsed.runHistories)
-      ? parsed.runHistories.map((h) => ({
-          ...h,
-          maxDamage: typeof h.maxDamage === "number" ? h.maxDamage : 0,
-        }))
+      ? parsed.runHistories
+          .map((h) => sanitizeRunHistoryEntry(h, validationCatalog))
+          .filter((h): h is RunHistoryEntry => Boolean(h))
       : defaults.runHistories;
     const ownedWords = clampOwnedWords({
       ...defaults.ownedWords,
@@ -306,16 +312,67 @@ export function loadSaveData(): PlayerSaveData {
         ? parsed.aceTerm
         : validPool[0] ?? defaults.aceTerm;
 
-    const existingBestMap =
+    const existingBestMapRaw =
       parsed.bestRunRecords && typeof parsed.bestRunRecords === "object"
         ? parsed.bestRunRecords
         : {};
+    const existingBestMap: Record<string, RunHistoryEntry> = {};
+    for (const [bucketKey, rec] of Object.entries(existingBestMapRaw)) {
+      const sanitized = sanitizeRunHistoryEntry(rec, validationCatalog);
+      if (sanitized) {
+        existingBestMap[bucketKey] = sanitized;
+      }
+    }
     const mergedBestRecords = mergeBestRunRecords(existingBestMap, safeHistories);
+
+    const validStageSet = new Set<string>(VALID_STAGE_IDS);
+    const safeClearedStages = Array.isArray(parsed.clearedStages)
+      ? Array.from(
+          new Set(
+            parsed.clearedStages.filter(
+              (s): s is string => typeof s === "string" && validStageSet.has(s)
+            )
+          )
+        )
+      : [];
+    const safeDiscoveredRelics = Array.isArray(parsed.discoveredRelics)
+      ? Array.from(
+          new Set(
+            parsed.discoveredRelics.filter(
+              (id): id is string =>
+                typeof id === "string" && VALID_RELIC_ID_SET.has(id)
+            )
+          )
+        )
+      : [];
+
+    const maxValidRecordDamage = Math.max(
+      0,
+      ...safeHistories.map((h) => h.maxDamage),
+      ...Object.values(mergedBestRecords).map((h) => h.maxDamage)
+    );
+    const rawBestDamage =
+      typeof parsed.bestDamage === "number" &&
+      !Number.isNaN(parsed.bestDamage) &&
+      parsed.bestDamage >= 0
+        ? parsed.bestDamage
+        : 0;
+    // Prevent arbitrary Infinity injection in localStorage when no valid run recorded Infinity
+    const safeBestDamage =
+      !Number.isFinite(rawBestDamage) && Number.isFinite(maxValidRecordDamage)
+        ? maxValidRecordDamage
+        : Math.max(rawBestDamage, maxValidRecordDamage);
 
     const merged: PlayerSaveData = {
       ...defaults,
       ...parsed,
-      bestDamage: typeof parsed.bestDamage === "number" ? parsed.bestDamage : 0,
+      guestName:
+        typeof parsed.guestName === "string" && parsed.guestName.trim()
+          ? parsed.guestName.trim().slice(0, 16)
+          : defaults.guestName,
+      bestDamage: safeBestDamage,
+      clearedStages: safeClearedStages,
+      discoveredRelics: safeDiscoveredRelics,
       runHistories: safeHistories,
       bestRunRecords: mergedBestRecords,
       ownedWords,
@@ -373,16 +430,45 @@ export function loadActiveRunState(): RunState | null {
     const raw = window.localStorage.getItem(ACTIVE_RUN_STORAGE_KEY);
     if (!raw) return null;
     const parsed = parseWithInfinity<Partial<RunState>>(raw);
+    const validStageSet = new Set<string>(VALID_STAGE_IDS);
+    const validationCatalog = getValidationCatalog();
     if (
       !parsed ||
       typeof parsed.runId !== "string" ||
+      !parsed.runId.trim() ||
       typeof parsed.stageId !== "string" ||
+      !validStageSet.has(parsed.stageId) ||
+      typeof parsed.floor !== "number" ||
+      !Number.isFinite(parsed.floor) ||
+      parsed.floor < 1 ||
+      parsed.floor > 9999 ||
+      typeof parsed.playerHp !== "number" ||
+      !Number.isFinite(parsed.playerHp) ||
+      parsed.playerHp < 0 ||
+      typeof parsed.playerMaxHp !== "number" ||
+      !Number.isFinite(parsed.playerMaxHp) ||
+      parsed.playerMaxHp <= 0 ||
+      typeof parsed.maxDamageDealt !== "number" ||
+      Number.isNaN(parsed.maxDamageDealt) ||
+      parsed.maxDamageDealt < 0 ||
       !Array.isArray(parsed.deck) ||
+      parsed.deck.length < 1 ||
       !parsed.enemy
     ) {
       return null;
     }
-    return parsed as RunState;
+    const { valid: validRelics, invalidIds, duplicateNonRepeatable } = sanitizeRelicIds(
+      parsed.relicIds,
+      validationCatalog.validRelicIds,
+      validationCatalog.repeatableRelicIds
+    );
+    if (invalidIds.length > 0 || duplicateNonRepeatable.length > 0) {
+      return null;
+    }
+    return {
+      ...parsed,
+      relicIds: validRelics,
+    } as RunState;
   } catch {
     return null;
   }

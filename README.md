@@ -106,6 +106,7 @@ npm run dev
 1. 新規構築: [`supabase/schema.sql`](./supabase/schema.sql)
 2. 既存テーブルへのジャンル追加マイグレーション: [`supabase/migration_issue_12_ranking_genres.sql`](./supabase/migration_issue_12_ranking_genres.sql)
 3. 既存テーブルへの `game_version` 列追加・旧データ分離マイグレーション: [`supabase/migration_ranking_version.sql`](./supabase/migration_ranking_version.sql)
+4. 既存テーブルへの不正データ検証・不審フラグ分離マイグレーション: [`supabase/migration_issue_35_anti_cheat.sql`](./supabase/migration_issue_35_anti_cheat.sql)
 
 ---
 

@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsc --rootDir src --module commonjs --moduleResolution node --target ES2020 --esModuleInterop --strict --skipLibCheck --outDir .next/test-dist src/lib/rankingValidation.ts src/lib/__tests__/rankingValidation.test.ts && node --test .next/test-dist/lib/__tests__/rankingValidation.test.js"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
