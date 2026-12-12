@@ -350,6 +350,7 @@ export interface PlayerSaveData {
   totalPacksOpened?: number;
   recentTextHashes?: string[];
   tutorialDismissed?: boolean;
+  fastDungeonMode?: boolean;
 }
 
 export const PLUS_STAT_STEP = 5;

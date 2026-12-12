@@ -77,6 +77,7 @@ export function createInitialSaveData(): PlayerSaveData {
     totalPacksOpened: 0,
     recentTextHashes: [],
     tutorialDismissed: false,
+    fastDungeonMode: false,
   };
 }
 
@@ -411,6 +412,7 @@ export function loadSaveData(): PlayerSaveData {
           ? Math.max(0, Math.floor(parsed.totalPacksOpened))
           : 0,
       recentTextHashes: parsed.recentTextHashes ?? [],
+      fastDungeonMode: Boolean(parsed.fastDungeonMode),
     };
     merged.unlockedAchievements = checkCollectionAchievements(merged);
     return merged;
@@ -1046,6 +1048,19 @@ export function completeWordQuizInSave(
   };
   saveSaveData(next);
   return { next, rewardPoints };
+}
+
+export function setFastDungeonModeInSave(
+  current: PlayerSaveData,
+  enabled: boolean
+): PlayerSaveData {
+  if (Boolean(current.fastDungeonMode) === enabled) return current;
+  const next: PlayerSaveData = {
+    ...current,
+    fastDungeonMode: enabled,
+  };
+  saveSaveData(next);
+  return next;
 }
 
 export function resetAllSaveData(): PlayerSaveData {

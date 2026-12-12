@@ -1,5 +1,6 @@
 "use client";
 
+import { getPilotRewardMeaning } from "@/data/pilotRewardMeanings";
 import { useWordNetDefinition } from "@/lib/wordDefinitions";
 import {
   ATTR_META,
@@ -52,7 +53,7 @@ interface WordCardProps {
   word: WordMasterEntry;
   effectiveCost?: number;
   plusLevel?: number;
-  displayMode?: WordCardDisplayMode;
+  displayMode?: WordCardDisplayMode | "reward";
   learningStatus?: WordLearningStatus;
   selected?: boolean;
   disabled?: boolean;
@@ -92,6 +93,8 @@ export function WordCard({
   const skillMeta = SKILL_META[word.skillType];
   const displayCost = effectiveCost ?? word.cost;
   const stats = getEffectiveStats(word, plusLevel);
+  const pilotMeaning =
+    displayMode === "reward" ? getPilotRewardMeaning(word.term) : null;
   const { def: wordDef, ready: wordDefReady } = useWordNetDefinition(
     word.term,
     displayMode === "meaning" && !compact && !mini,
@@ -300,49 +303,63 @@ export function WordCard({
         </div>
 
         {!compact && !mini && (
-          <div className="mt-2 space-y-1 border-t border-white/10 pt-1.5">
-            <div className="flex items-center justify-between gap-1">
-              <span
-                style={{ color: attrMeta.color }}
-                className="truncate font-serif text-[11px] font-bold"
-              >
-                {attrMeta.label}
-                <span className="ml-1 font-mono text-[10px] opacity-85">
-                  [{attrMeta.roleHint}]
+          displayMode === "reward" && pilotMeaning ? (
+            <div className="mt-1.5 space-y-1 border-t border-white/10 pt-1.5">
+              <p className="line-clamp-2 text-[10.5px] font-medium leading-snug text-[#F7EEDB] break-words">
+                {pilotMeaning}
+              </p>
+              <p className="line-clamp-2 border-t border-white/10 pt-1 text-[10px] leading-snug text-[#CFC8B8] break-words">
+                <span style={{ color: skillMeta.color }} className="font-bold">
+                  {skillMeta.shortTag}：
                 </span>
-              </span>
-              <span
-                style={{ color: skillMeta.color }}
-                className="shrink-0 border border-[#2E2822] bg-[#0B0A0E] px-1.5 py-0.5 font-mono text-[10px] font-bold"
-              >
-                {skillMeta.shortTag}
-              </span>
+                {word.skillDesc}
+              </p>
             </div>
-            <p
-              className={`line-clamp-3 text-[10.5px] leading-snug break-words ${
-                displayMode === "meaning" && wordDef
-                  ? "text-[#EFE7D6]"
-                  : "text-[#CFC8B8]"
-              }`}
-            >
-              {displayMode === "meaning" ? (
-                wordDef ? (
-                  wordDef
-                ) : !wordDefReady ? (
-                  <span className="text-[#8E8678]">語釈を読み込み中…</span>
+          ) : (
+            <div className="mt-2 space-y-1 border-t border-white/10 pt-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  style={{ color: attrMeta.color }}
+                  className="truncate font-serif text-[11px] font-bold"
+                >
+                  {attrMeta.label}
+                  <span className="ml-1 font-mono text-[10px] opacity-85">
+                    [{attrMeta.roleHint}]
+                  </span>
+                </span>
+                <span
+                  style={{ color: skillMeta.color }}
+                  className="shrink-0 border border-[#2E2822] bg-[#0B0A0E] px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                >
+                  {skillMeta.shortTag}
+                </span>
+              </div>
+              <p
+                className={`line-clamp-3 text-[10.5px] leading-snug break-words ${
+                  displayMode === "meaning" && wordDef
+                    ? "text-[#EFE7D6]"
+                    : "text-[#CFC8B8]"
+                }`}
+              >
+                {displayMode === "meaning" ? (
+                  wordDef ? (
+                    wordDef
+                  ) : !wordDefReady ? (
+                    <span className="text-[#8E8678]">語釈を読み込み中…</span>
+                  ) : (
+                    <>
+                      <span className="mr-1 font-mono text-[9.5px] text-[#8A7348]">
+                        [効果]
+                      </span>
+                      {word.skillDesc}
+                    </>
+                  )
                 ) : (
-                  <>
-                    <span className="mr-1 font-mono text-[9.5px] text-[#8A7348]">
-                      [効果]
-                    </span>
-                    {word.skillDesc}
-                  </>
-                )
-              ) : (
-                word.skillDesc
-              )}
-            </p>
-          </div>
+                  word.skillDesc
+                )}
+              </p>
+            </div>
+          )
         )}
       </div>
 
