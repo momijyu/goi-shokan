@@ -52,6 +52,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { SPECIAL_STAGES, STAGES } from "@/data/enemies";
+import { getPilotRewardMeaning } from "@/data/pilotRewardMeanings";
 import { getWordMaster } from "@/data/words";
 import { analyzeTextForPack, MINING_SAMPLE_TEXTS } from "@/lib/analyzer";
 import { formatJapaneseNumber, getTodayJstDateKey } from "@/lib/bignum";
@@ -59,6 +60,7 @@ import {
   chooseCardReward,
   chooseRelicReward,
   endPlayerTurn,
+  evaluateDeckBalance,
   getCommandOutputPreview,
   getDynamicSkillPreview,
   getEffectiveCardCost,
@@ -92,6 +94,7 @@ import {
   recordEncounteredWordsInSave,
   recordRunResultInSave,
   saveActiveRunState,
+  setFastDungeonModeInSave,
 } from "@/lib/storage";
 import {
   ATTR_META,
@@ -102,6 +105,7 @@ import {
   type BattleCard,
   type CommandRole,
   type RelicDef,
+  type WordMasterEntry,
 } from "@/types/game";
 
 interface RouteNodeItem {
@@ -191,6 +195,73 @@ function buildDungeonRouteNodes(run: RunState): RouteNodeItem[] {
     }
   }
   return nodes;
+}
+
+function formatAttackPreviewLabel(
+  hpDamage: number,
+  rawDamage: number,
+  hpPercent: number,
+  retriggers: number
+): string {
+  const multi = retriggers > 1 ? `${retriggers}連 ` : "";
+  if (hpDamage <= 0 && rawDamage > 0) {
+    return `${multi}盾削 ${formatJapaneseNumber(rawDamage).text}`;
+  }
+  const pctText =
+    hpPercent >= 100
+      ? "100%"
+      : hpPercent >= 10
+        ? `${Math.round(hpPercent)}%`
+        : hpPercent >= 1
+          ? `${hpPercent.toFixed(1)}%`
+          : hpDamage > 0
+            ? "<1%"
+            : "0%";
+  return `${multi}HP -${formatJapaneseNumber(hpDamage).text} (${pctText})`;
+}
+
+function DeckBalancePanel({
+  poolWords,
+  aceWord,
+}: {
+  poolWords: WordMasterEntry[];
+  aceWord: WordMasterEntry | null;
+}) {
+  const report = evaluateDeckBalance(poolWords, aceWord);
+  const badgeClass = (lv: "good" | "ok" | "low") =>
+    lv === "good"
+      ? "border-[#3C7D60] bg-[#142D22] text-[#7AC7A2]"
+      : lv === "ok"
+        ? "border-[#3A332A] bg-[#16141C] text-[#CFC8B8]"
+        : "border-[#9A6B2F] bg-[#281C0E] text-[#F4D06F]";
+
+  return (
+    <div className="space-y-2 border border-[#2E2822] bg-[#0B0A0E] p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[10px] font-bold tracking-wider text-[#A89262]">
+          出撃前バランス診断
+        </span>
+        <span className="font-mono text-[10px] text-[#787166]">
+          対象 {poolWords.length}語
+        </span>
+      </div>
+      <div className="grid grid-cols-4 gap-1">
+        {report.axes.map((ax) => (
+          <div
+            key={ax.key}
+            title={ax.detail}
+            className={`border px-1.5 py-1 text-center font-mono ${badgeClass(ax.level)}`}
+          >
+            <div className="text-[10px] opacity-85">{ax.label}</div>
+            <div className="text-[10.5px] font-bold leading-tight">
+              {ax.statusLabel}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="text-[10.5px] leading-snug text-[#B8B0A0]">{report.tips[0]}</p>
+    </div>
+  );
 }
 
 function getTransitionBannerText(run: RunState): string {
@@ -354,6 +425,7 @@ export default function DungeonPage() {
   const [combatFx, setCombatFx] = useState<CombatVisualEffect | null>(null);
   const [pendingVictoryRun, setPendingVictoryRun] = useState<RunState | null>(null);
   const [firstBattleCoachDismissed, setFirstBattleCoachDismissed] = useState(false);
+  const isFastMode = Boolean(save.fastDungeonMode);
   const fxCounterRef = useRef(0);
   const enemyMotionCounterRef = useRef(0);
   const victoryTimerRef = useRef<number | null>(null);
@@ -613,6 +685,10 @@ export default function DungeonPage() {
     setSelectedCardId(null);
 
     if (isLethal) {
+      if (isFastMode) {
+        setRun(nextRun);
+        return;
+      }
       setRun({
         ...run,
         enemyHp: 0,
@@ -699,6 +775,9 @@ export default function DungeonPage() {
   if (!run) {
     const aceWord =
       save.ownedWords[save.aceTerm] ?? getWordMaster(save.aceTerm) ?? getWordMaster("示唆")!;
+    const poolWords = save.deckPoolTerms
+      .map((t): WordMasterEntry | undefined => save.ownedWords[t] ?? getWordMaster(t))
+      .filter((w): w is WordMasterEntry => Boolean(w));
     const presets = save.deckPresets ?? [];
     const activePreset = presets.find((p) => p.id === save.activePresetId) ?? null;
 
@@ -804,6 +883,7 @@ export default function DungeonPage() {
               </select>
             </div>
           )}
+          <DeckBalancePanel poolWords={poolWords} aceWord={aceWord} />
         </div>
 
         {/* Daily Labyrinth Banner */}
@@ -933,7 +1013,7 @@ export default function DungeonPage() {
                 持ち込みエース（1枚）
               </p>
               <div className="mt-3 max-w-[200px]">
-                <WordCard word={aceWord} isAce />
+                <WordCard word={aceWord} isAce displayMode="battle" />
               </div>
               <p className="mt-3 text-xs leading-relaxed text-[#968E7E]">
                 迷宮のドロップ候補：マイ辞書{" "}
@@ -943,6 +1023,8 @@ export default function DungeonPage() {
                 語
               </p>
             </div>
+
+            <DeckBalancePanel poolWords={poolWords} aceWord={aceWord} />
           </div>
         </div>
 
@@ -1383,6 +1465,19 @@ export default function DungeonPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1 lg:gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSave(setFastDungeonModeInSave(save, !isFastMode))}
+              title="戦闘ログは残したまま、撃破演出や切り替え待機を即時化"
+              className={`inline-flex cursor-pointer items-center gap-1 border px-2 py-1 font-mono text-[10px] transition-colors lg:text-[11px] ${
+                isFastMode
+                  ? "border-[#D4AF37] bg-[#261E0E] font-bold text-[#F4D06F]"
+                  : "border-[#3A332A] bg-[#0B0A0E] text-[#8E8678] hover:border-[#8A7348] hover:text-[#ECE6D8]"
+              }`}
+            >
+              <Zap className="h-3 w-3 shrink-0" />
+              <span>{isFastMode ? "高速ON" : "高速"}</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -2051,11 +2146,12 @@ export default function DungeonPage() {
                       let isLethalPreview = false;
                       if (commandPreview && selectedCard) {
                         if (cmd.role === "attack") {
-                          const multi =
-                            commandPreview.attackRetriggers > 1
-                              ? `${commandPreview.attackRetriggers}連 `
-                              : "";
-                          previewText = `${multi}約${formatJapaneseNumber(commandPreview.attackDamage).text}`;
+                          previewText = formatAttackPreviewLabel(
+                            commandPreview.attackHpDamage,
+                            commandPreview.attackDamage,
+                            commandPreview.attackHpPercent,
+                            commandPreview.attackRetriggers
+                          );
                           isLethalPreview = commandPreview.attackLethal;
                         } else if (cmd.role === "guard") {
                           if (guardLocked) {
@@ -2068,11 +2164,14 @@ export default function DungeonPage() {
                             previewText = `${multi}盾 +${formatJapaneseNumber(commandPreview.guardShield).text}`;
                           }
                         } else if (commandPreview.skillDamage > 0) {
-                          const multi =
-                            commandPreview.skillRetriggers > 1
-                              ? `${commandPreview.skillRetriggers}連 `
-                              : "";
-                          previewText = `${multi}攻約${formatJapaneseNumber(commandPreview.skillDamage).text}`;
+                          previewText = formatAttackPreviewLabel(
+                            commandPreview.skillHpDamage,
+                            commandPreview.skillDamage,
+                            commandPreview.skillHpPercent,
+                            commandPreview.skillRetriggers
+                          );
+                          isLethalPreview =
+                            commandPreview.skillHpDamage >= run.enemyHp;
                         } else if (commandPreview.skillShield > 0) {
                           const multi =
                             commandPreview.skillRetriggers > 1
@@ -2323,12 +2422,16 @@ export default function DungeonPage() {
                             ? { opacity: 1, y: -10, scale: 1.05 }
                             : { opacity: 1, y: 0, scale: 1 }
                         }
-                        transition={{
-                          type: "spring",
-                          stiffness: 420,
-                          damping: 28,
-                          opacity: { duration: 0.2, delay: idx * 0.05 },
-                        }}
+                        transition={
+                          isFastMode
+                            ? { duration: 0 }
+                            : {
+                                type: "spring",
+                                stiffness: 420,
+                                damping: 28,
+                                opacity: { duration: 0.2, delay: idx * 0.05 },
+                              }
+                        }
                         style={{ zIndex: isSelected ? 20 : idx + 1 }}
                         className="relative shrink-0"
                       >
@@ -2358,6 +2461,7 @@ export default function DungeonPage() {
                     const rAttr = ATTR_META[selectedReward.attribute];
                     const rRank = RANK_META[selectedReward.rank];
                     const rSkill = SKILL_META[selectedReward.skillType];
+                    const pilotMeaning = getPilotRewardMeaning(selectedReward.term);
                     return (
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
@@ -2372,7 +2476,7 @@ export default function DungeonPage() {
                               {selectedReward.term}
                             </strong>
                             <span className="truncate text-[#8E8678]">
-                              ({selectedReward.reading})
+                              （{selectedReward.reading}）
                             </span>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
@@ -2381,6 +2485,11 @@ export default function DungeonPage() {
                             <span className="text-[#69A3D9]">防{rStats.def}</span>
                           </div>
                         </div>
+                        {pilotMeaning && (
+                          <p className="text-[11px] font-medium leading-snug text-[#F7EEDB]">
+                            {pilotMeaning}
+                          </p>
+                        )}
                         <div className="flex items-center justify-between gap-2 text-[10px]">
                           <div className="flex items-center gap-1.5">
                             <span style={{ color: rAttr.color }} className="font-bold">
@@ -2399,11 +2508,20 @@ export default function DungeonPage() {
                             className="inline-flex shrink-0 items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
                           >
                             <BookOpen className="h-3 w-3" />
-                            <span>意味を見る</span>
+                            <span>辞書を見る</span>
                           </button>
                         </div>
                         <p className="text-[11px] leading-snug text-[#CFC8B8]">
-                          {selectedReward.skillDesc}
+                          {pilotMeaning ? (
+                            <>
+                              <span style={{ color: rSkill.color }} className="font-bold">
+                                {rSkill.shortTag}：
+                              </span>
+                              {selectedReward.skillDesc}
+                            </>
+                          ) : (
+                            selectedReward.skillDesc
+                          )}
                         </p>
                       </div>
                     );
@@ -2441,6 +2559,7 @@ export default function DungeonPage() {
                     <WordCard
                       word={c}
                       plusLevel={c.plusLevel}
+                      displayMode="reward"
                       isTemporaryTrial={c.isTemporaryTrial}
                       onClick={() => {
                         setRun(chooseCardReward(run, c));
@@ -3260,6 +3379,7 @@ export default function DungeonPage() {
                     word={c}
                     effectiveCost={getEffectiveCardCost(run, c)}
                     plusLevel={c.plusLevel}
+                    displayMode="battle"
                     isTemporaryTrial={c.isTemporaryTrial}
                     onClick={() => setDetailWord(c)}
                   />
@@ -3280,6 +3400,7 @@ export default function DungeonPage() {
                       word={c}
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
+                      displayMode="battle"
                       isTemporaryTrial={c.isTemporaryTrial}
                       onClick={() => setDetailWord(c)}
                     />
@@ -3301,6 +3422,7 @@ export default function DungeonPage() {
                       word={c}
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
+                      displayMode="battle"
                       isTemporaryTrial={c.isTemporaryTrial}
                       badgeText="今ターン使用済"
                       onClick={() => setDetailWord(c)}
@@ -3312,6 +3434,7 @@ export default function DungeonPage() {
                       word={c}
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
+                      displayMode="battle"
                       isTemporaryTrial={c.isTemporaryTrial}
                       onClick={() => setDetailWord(c)}
                     />

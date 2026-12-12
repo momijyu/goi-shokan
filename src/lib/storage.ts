@@ -23,6 +23,7 @@ import {
   type OwnedWord,
   type PlayerSaveData,
   type RunHistoryEntry,
+  type WordLearningStatus,
   type WordMasterEntry,
 } from "@/types/game";
 
@@ -58,6 +59,7 @@ export function createInitialSaveData(): PlayerSaveData {
     guestName: "名無しの召喚士",
     ownedWords: buildDefaultOwnedWords(),
     encounteredWords: {},
+    wordLearningStatus: {},
     deckPoolTerms: [...INITIAL_POOL_TERMS],
     aceTerm: "示唆",
     deckPresets: [],
@@ -75,6 +77,7 @@ export function createInitialSaveData(): PlayerSaveData {
     totalPacksOpened: 0,
     recentTextHashes: [],
     tutorialDismissed: false,
+    fastDungeonMode: false,
   };
 }
 
@@ -236,6 +239,23 @@ function mergeBestRunRecords(
   return map;
 }
 
+function sanitizeWordLearningStatus(
+  raw: unknown
+): Record<string, WordLearningStatus> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, WordLearningStatus> = {};
+  for (const [term, val] of Object.entries(raw)) {
+    if (
+      typeof term === "string" &&
+      term.trim() &&
+      (val === "known" || val === "learning" || val === "mastered")
+    ) {
+      result[term] = val;
+    }
+  }
+  return result;
+}
+
 export function loadSaveData(): PlayerSaveData {
   if (typeof window === "undefined") return createInitialSaveData();
   try {
@@ -377,6 +397,7 @@ export function loadSaveData(): PlayerSaveData {
       bestRunRecords: mergedBestRecords,
       ownedWords,
       encounteredWords,
+      wordLearningStatus: sanitizeWordLearningStatus(parsed.wordLearningStatus),
       deckPoolTerms: validPool,
       aceTerm: validAceTerm,
       deckPresets: safePresets,
@@ -391,6 +412,7 @@ export function loadSaveData(): PlayerSaveData {
           ? Math.max(0, Math.floor(parsed.totalPacksOpened))
           : 0,
       recentTextHashes: parsed.recentTextHashes ?? [],
+      fastDungeonMode: Boolean(parsed.fastDungeonMode),
     };
     merged.unlockedAchievements = checkCollectionAchievements(merged);
     return merged;
@@ -977,6 +999,65 @@ export function recordEncounteredWordsInSave(
   const next: PlayerSaveData = {
     ...current,
     encounteredWords: nextMap,
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export const WORD_QUIZ_FIRST_MASTERY_POINTS = 15;
+
+export function setWordLearningStatusInSave(
+  current: PlayerSaveData,
+  term: string,
+  status: WordLearningStatus | null
+): PlayerSaveData {
+  if (!term) return current;
+  const nextMap: Record<string, WordLearningStatus> = {
+    ...(current.wordLearningStatus ?? {}),
+  };
+  if (status === null) {
+    if (!nextMap[term]) return current;
+    delete nextMap[term];
+  } else {
+    if (nextMap[term] === status) return current;
+    nextMap[term] = status;
+  }
+  const next: PlayerSaveData = {
+    ...current,
+    wordLearningStatus: nextMap,
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function completeWordQuizInSave(
+  current: PlayerSaveData,
+  term: string
+): { next: PlayerSaveData; rewardPoints: number } {
+  if (!term) return { next: current, rewardPoints: 0 };
+  const prevStatus = current.wordLearningStatus?.[term];
+  const rewardPoints =
+    prevStatus === "mastered" ? 0 : WORD_QUIZ_FIRST_MASTERY_POINTS;
+  const next: PlayerSaveData = {
+    ...current,
+    wordLearningStatus: {
+      ...(current.wordLearningStatus ?? {}),
+      [term]: "mastered",
+    },
+    packPoints: getPackPoints(current) + rewardPoints,
+  };
+  saveSaveData(next);
+  return { next, rewardPoints };
+}
+
+export function setFastDungeonModeInSave(
+  current: PlayerSaveData,
+  enabled: boolean
+): PlayerSaveData {
+  if (Boolean(current.fastDungeonMode) === enabled) return current;
+  const next: PlayerSaveData = {
+    ...current,
+    fastDungeonMode: enabled,
   };
   saveSaveData(next);
   return next;

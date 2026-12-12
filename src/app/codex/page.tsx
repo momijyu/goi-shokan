@@ -2,16 +2,24 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Lock, PackageOpen } from "lucide-react";
+import { HelpCircle, Lock, PackageOpen } from "lucide-react";
 import { AttributeGuideBar } from "@/components/AttributeGuideBar";
 import { useSaveData } from "@/components/GameShell";
-import { WordCard } from "@/components/WordCard";
+import {
+  WordCard,
+  WordCardDisplayToggle,
+  type WordCardDisplayMode,
+} from "@/components/WordCard";
 import { WordDetailDialog } from "@/components/WordDetailDialog";
 import {
   filterAndSortWords,
   WordFilterBar,
   type WordFilterState,
 } from "@/components/WordFilterBar";
+import {
+  selectQuizTargets,
+  WordQuizDialog,
+} from "@/components/WordQuizDialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ACHIEVEMENT_CATEGORIES,
@@ -36,6 +44,9 @@ export default function CodexPage() {
     "all" | "owned" | "unowned"
   >("all");
   const [vocabPageByPack, setVocabPageByPack] = useState<Record<string, number>>({});
+  const [cardDisplayMode, setCardDisplayMode] =
+    useState<WordCardDisplayMode>("meaning");
+  const [quizTargets, setQuizTargets] = useState<WordMasterEntry[] | null>(null);
   const [selectedWord, setSelectedWord] = useState<
     | (WordMasterEntry &
         Partial<Pick<OwnedWord, "obtainCount" | "firstSnippet">> &
@@ -75,6 +86,20 @@ export default function CodexPage() {
   );
 
   const vocabLoading = activeTab === "vocab" && !vocabLoadDone;
+  const learningMap = save.wordLearningStatus ?? {};
+  const learningCount = Object.values(learningMap).filter(
+    (s) => s === "learning"
+  ).length;
+  const masteredCount = Object.values(learningMap).filter(
+    (s) => s === "mastered"
+  ).length;
+
+  const handleLaunchQuiz = () => {
+    const targets = selectQuizTargets(save.ownedWords, learningMap, 5);
+    if (targets.length > 0) {
+      setQuizTargets(targets);
+    }
+  };
 
   useEffect(() => {
     if (activeTab !== "vocab") return;
@@ -99,15 +124,37 @@ export default function CodexPage() {
   return (
     <div className="space-y-6">
       <section className="kaku-frame p-4 sm:p-5">
-        <p className="font-mono text-[11px] tracking-[0.22em] text-[#A89262]">
-          ARCHIVE & TROPHIES
-        </p>
-        <h1 className="mt-1 font-serif text-2xl font-extrabold text-[#F7F3EA]">
-          語彙図鑑 ＆ 実績
-        </h1>
-        <p className="mt-1 text-xs text-[#CFC8B8]">
-          テーマ別厳選パックのコンプリートと、未知語『異』・遺物・実績の収集記録。
-        </p>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+          <div>
+            <p className="font-mono text-[11px] tracking-[0.22em] text-[#A89262]">
+              ARCHIVE & TROPHIES
+            </p>
+            <h1 className="mt-1 font-serif text-2xl font-extrabold text-[#F7F3EA]">
+              語彙図鑑 ＆ 実績
+            </h1>
+            <p className="mt-1 text-xs text-[#CFC8B8]">
+              出会った言葉の意味を確かめ、「初見・覚える」に印をつけた語彙をクイズで習得できます（覚える中 {learningCount}語 ／ 習得済み {masteredCount}語）。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <WordCardDisplayToggle
+              value={cardDisplayMode}
+              onChange={setCardDisplayMode}
+            />
+            <button
+              type="button"
+              onClick={handleLaunchQuiz}
+              className="game-btn-gold inline-flex cursor-pointer items-center gap-1.5 px-3.5 py-1.5 font-serif text-xs font-extrabold"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              <span>
+                {learningCount > 0
+                  ? `覚える語彙クイズ（${Math.min(5, learningCount)}問）`
+                  : "意味クイズに挑戦"}
+              </span>
+            </button>
+          </div>
+        </div>
       </section>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
@@ -418,6 +465,8 @@ export default function CodexPage() {
               <WordCard
                 key={w.term}
                 word={w}
+                displayMode={cardDisplayMode}
+                learningStatus={learningMap[w.term]}
                 inDeck={deckPoolSet.has(w.term)}
                 isAce={save.aceTerm === w.term}
                 onClick={() => setSelectedWord(w)}
@@ -438,6 +487,8 @@ export default function CodexPage() {
                 <WordCard
                   key={w.term}
                   word={w}
+                  displayMode={cardDisplayMode}
+                  learningStatus={learningMap[w.term]}
                   badgeText="未知語"
                   onClick={() => setSelectedWord(w)}
                 />
@@ -468,6 +519,8 @@ export default function CodexPage() {
                   <WordCard
                     key={w.term}
                     word={w}
+                    displayMode={cardDisplayMode}
+                    learningStatus={learningMap[w.term]}
                     badgeText={`未所持・遭遇 ${w.encounterCount}回`}
                     onClick={() => setSelectedWord(w)}
                   />
@@ -605,6 +658,18 @@ export default function CodexPage() {
         isUnownedEncounter={Boolean(selectedWord && !save.ownedWords[selectedWord.term])}
         open={Boolean(selectedWord)}
         onOpenChange={(open) => !open && setSelectedWord(null)}
+      />
+
+      <WordQuizDialog
+        open={Boolean(quizTargets)}
+        onOpenChange={(open) => !open && setQuizTargets(null)}
+        title={
+          learningCount > 0
+            ? "覚えるリストの意味クイズ"
+            : "語彙の意味クイズ（5問チャレンジ）"
+        }
+        targets={quizTargets ?? []}
+        candidateTerms={Object.keys(save.ownedWords)}
       />
     </div>
   );

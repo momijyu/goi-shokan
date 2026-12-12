@@ -36,9 +36,10 @@ import {
   applyRandomPackToSave,
   getPackPoints,
   hasDailyFreePackAvailable,
+  setWordLearningStatusInSave,
   updateDeckPoolInSave,
 } from "@/lib/storage";
-import type { Rank, WordMasterEntry } from "@/types/game";
+import type { Rank, WordLearningStatus, WordMasterEntry } from "@/types/game";
 
 function parseLocalDevCrystalCommand(rawText: string): number | null {
   if (typeof window === "undefined") return null;
@@ -310,6 +311,13 @@ export default function SummonHallPage() {
       const nextPool = [...save.deckPoolTerms, term];
       setSave(updateDeckPoolInSave(save, nextPool, save.aceTerm));
     }
+  };
+
+  const handleSetWordLearningStatus = (
+    term: string,
+    status: WordLearningStatus | null
+  ) => {
+    setSave(setWordLearningStatusInSave(save, term, status));
   };
 
   const currentPackCatalog =
@@ -725,6 +733,7 @@ export default function SummonHallPage() {
           duplicateNotice={duplicateNotice}
           deckPoolTerms={save.deckPoolTerms}
           aceTerm={save.aceTerm}
+          wordLearningStatus={save.wordLearningStatus}
           canDrawAgain={canDrawAgain}
           drawAgainLabel={
             currentPackCatalog
@@ -737,6 +746,7 @@ export default function SummonHallPage() {
           onSkipToSummary={handleSkipToSummary}
           onClose={() => setTheaterOpen(false)}
           onTogglePool={handleTogglePool}
+          onSetWordLearningStatus={handleSetWordLearningStatus}
           onInspectCard={(card) => setSelectedCard(card)}
           onDrawAgain={
             currentPackCatalog
