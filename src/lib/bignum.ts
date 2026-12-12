@@ -143,6 +143,19 @@ export function formatIntegerWithCommas(raw: number): string {
   return Math.max(0, Math.floor(raw)).toLocaleString("ja-JP");
 }
 
+/**
+ * Formats defense-comparison numbers (player HP, shield, incoming enemy attack,
+ * and unblocked damage forecast) in one matching exact comma-separated unit up to 1e12.
+ */
+export function formatDefenseMetricNumber(raw: number): string {
+  if (Number.isNaN(raw)) return "0";
+  if (!Number.isFinite(raw)) return raw > 0 ? "Inf" : "0";
+  if (raw >= 1e12) {
+    return raw.toExponential(2).replace("+", "");
+  }
+  return Math.max(0, Math.floor(raw)).toLocaleString("ja-JP");
+}
+
 /** Formats `part / total` as a concise percentage string (0%〜100%, <1% for tiny positives). */
 export function formatPercentOfRemaining(part: number, total: number): string {
   if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0 || part <= 0) {

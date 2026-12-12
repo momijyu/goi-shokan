@@ -295,7 +295,7 @@ export function generateEndlessEnemy(floor: number, baseHp: number, rng: () => n
         : undefined,
     gimmickDesc: isBoss
       ? bossGimmick === "repeat_resist"
-        ? "同語耐性：同じ語彙で攻撃するたび軽減（2回目45%減・3回目以降75%減）。別の札を回して攻めろ"
+        ? "同語耐性：同じ語彙で連続攻撃すると軽減（2連続45%減・3連続75%減）。別のカードを挟むと解除"
         : "無間障壁：1ターン3枚目まで35%軽減。手数と乗算を重ねて貫け"
       : endlessDepth % 3 === 1
         ? "重圧耐性：コスト2以上の攻撃を40%軽減"

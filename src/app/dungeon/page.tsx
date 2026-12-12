@@ -60,6 +60,7 @@ import { getWordMaster } from "@/data/words";
 import { analyzeTextForPack, MINING_SAMPLE_TEXTS } from "@/lib/analyzer";
 import {
   formatCombatAlignedNumber,
+  formatDefenseMetricNumber,
   formatIntegerWithCommas,
   formatJapaneseNumber,
   formatPercentOfRemaining,
@@ -1339,12 +1340,13 @@ export default function DungeonPage() {
   const intentLabelText = isIncomingAttack
     ? intent.label.replace(
         /\d[\d,.]*/,
-        formatCombatAlignedNumber(intent.value, useSciScale)
+        formatDefenseMetricNumber(intent.value)
       )
     : intent.label;
   const shieldShortfall = isIncomingAttack
     ? Math.max(0, intent.value - run.playerShield)
     : 0;
+  const isLethalIncoming = isIncomingAttack && shieldShortfall >= run.playerHp;
   const enemyHpPct = Math.max(0, Math.min(100, (run.enemyHp / run.enemy.maxHp) * 100));
   const enemyHpPctLabel = formatPercentOfRemaining(run.enemyHp, run.enemy.maxHp);
   const playerHpPct = Math.max(0, Math.min(100, (run.playerHp / run.playerMaxHp) * 100));
@@ -1492,13 +1494,13 @@ export default function DungeonPage() {
                 スキル：{selectedCard.skillDesc}
               </p>
               {run.enemy.gimmickType === "repeat_resist" &&
-                (run.termAttackCountsInBattle?.[selectedCard.term] ?? 0) >= 1 && (() => {
-                  const usedCount =
-                    run.termAttackCountsInBattle?.[selectedCard.term] ?? 0;
+                run.lastDamageTermInBattle === selectedCard.term &&
+                (run.consecutiveSameTermAttackCount ?? 0) >= 1 && (() => {
+                  const streak = run.consecutiveSameTermAttackCount ?? 0;
                   return (
                     <p className="border border-[#9A4236] bg-[#261210] px-2 py-1 font-mono text-[10px] font-bold text-[#FFABA0]">
-                      同語耐性：{usedCount + 1}回目の攻撃（
-                      {usedCount === 1 ? "45%軽減" : "75%軽減"}）
+                      連続同語耐性：{streak + 1}連続目（
+                      {streak === 1 ? "45%軽減" : "75%軽減"}・別の札で解除）
                     </p>
                   );
                 })()}
@@ -1814,14 +1816,16 @@ export default function DungeonPage() {
                     {isIncomingAttack && (
                       <span
                         className={
-                          shieldShortfall > 0
-                            ? "font-bold text-[#F4D06F]"
-                            : "font-bold text-[#7AC7A2]"
+                          isLethalIncoming
+                            ? "font-bold text-[#FF6B6B]"
+                            : shieldShortfall > 0
+                              ? "font-bold text-[#F4D06F]"
+                              : "font-bold text-[#7AC7A2]"
                         }
                       >
                         {shieldShortfall > 0
-                          ? `（あと${formatCombatAlignedNumber(shieldShortfall, useSciScale)}不足）`
-                          : "（受け切り可）"}
+                          ? `（被ダメージ予測：${formatDefenseMetricNumber(shieldShortfall)}${isLethalIncoming ? "（致死）" : ""}）`
+                          : "（被ダメージ予測：0・防ぎ切れる）"}
                       </span>
                     )}
                   </div>
@@ -1954,14 +1958,16 @@ export default function DungeonPage() {
                   {isIncomingAttack && (
                     <span
                       className={
-                        shieldShortfall > 0
-                          ? "font-bold text-[#F4D06F]"
-                          : "font-bold text-[#7AC7A2]"
+                        isLethalIncoming
+                          ? "font-bold text-[#FF6B6B]"
+                          : shieldShortfall > 0
+                            ? "font-bold text-[#F4D06F]"
+                            : "font-bold text-[#7AC7A2]"
                       }
                     >
                       {shieldShortfall > 0
-                        ? `（盾あと ${formatCombatAlignedNumber(shieldShortfall, useSciScale)} 不足）`
-                        : "（受け切り可）"}
+                        ? `（被ダメージ予測：${formatDefenseMetricNumber(shieldShortfall)}${isLethalIncoming ? "（致死）" : ""}）`
+                        : "（被ダメージ予測：0・防ぎ切れる）"}
                     </span>
                   )}
                 </div>
@@ -2062,8 +2068,8 @@ export default function DungeonPage() {
                     体力
                   </span>
                   <span className="block break-all text-[11px] font-bold leading-tight text-[#ECE6D8] tabular-nums sm:text-xs">
-                    {formatIntegerWithCommas(run.playerHp)} /{" "}
-                    {formatIntegerWithCommas(run.playerMaxHp)}
+                    {formatDefenseMetricNumber(run.playerHp)} /{" "}
+                    {formatDefenseMetricNumber(run.playerMaxHp)}
                   </span>
                   <div className="mt-1 h-1.5 w-full bg-[#0B0A0E]">
                     <div
@@ -2079,17 +2085,21 @@ export default function DungeonPage() {
                     シールド
                   </span>
                   <div className="text-sm font-bold text-[#5B9BD5] lg:text-base">
-                    {formatCombatAlignedNumber(run.playerShield, useSciScale)}
+                    {formatDefenseMetricNumber(run.playerShield)}
                   </div>
                   {isIncomingAttack && (
                     <div
                       className={`mt-0.5 font-mono text-[9.5px] font-bold leading-none ${
-                        shieldShortfall > 0 ? "text-[#F08A7E]" : "text-[#7AC7A2]"
+                        isLethalIncoming
+                          ? "text-[#FF6B6B]"
+                          : shieldShortfall > 0
+                            ? "text-[#F08A7E]"
+                            : "text-[#7AC7A2]"
                       }`}
                     >
                       {shieldShortfall > 0
-                        ? `あと${formatCombatAlignedNumber(shieldShortfall, useSciScale)}不足`
-                        : "受け切り可"}
+                        ? `被ダメ${formatDefenseMetricNumber(shieldShortfall)}${isLethalIncoming ? "(致死)" : ""}`
+                        : "被ダメ0"}
                     </div>
                   )}
                 </div>
@@ -2248,12 +2258,11 @@ export default function DungeonPage() {
                         </div>
                         <div className="flex shrink-0 items-center gap-1 font-mono text-[10px]">
                           {run.enemy.gimmickType === "repeat_resist" &&
-                            (run.termAttackCountsInBattle?.[selectedCard.term] ?? 0) >=
-                              1 && (
+                            run.lastDamageTermInBattle === selectedCard.term &&
+                            (run.consecutiveSameTermAttackCount ?? 0) >= 1 && (
                               <span className="border border-[#9A4236] bg-[#261210] px-1 py-0.5 text-[9px] font-bold text-[#FFABA0]">
-                                耐性-
-                                {(run.termAttackCountsInBattle?.[selectedCard.term] ?? 0) ===
-                                1
+                                連続耐性-
+                                {(run.consecutiveSameTermAttackCount ?? 0) === 1
                                   ? "45%"
                                   : "75%"}
                               </span>
@@ -2386,7 +2395,7 @@ export default function DungeonPage() {
                               commandPreview.guardRetriggers > 1
                                 ? `${commandPreview.guardRetriggers}連 `
                                 : "";
-                            previewText = `${multi}盾 +${formatCombatAlignedNumber(commandPreview.guardShield, useSciScale)}`;
+                            previewText = `${multi}盾 +${formatDefenseMetricNumber(commandPreview.guardShield)}`;
                           }
                         } else if (commandPreview.skillDamage > 0) {
                           previewText = formatAttackPreviewLabel(
@@ -2403,7 +2412,7 @@ export default function DungeonPage() {
                             commandPreview.skillRetriggers > 1
                               ? `${commandPreview.skillRetriggers}連 `
                               : "";
-                          previewText = `${multi}盾 +${formatCombatAlignedNumber(commandPreview.skillShield, useSciScale)}`;
+                          previewText = `${multi}盾 +${formatDefenseMetricNumber(commandPreview.skillShield)}`;
                         } else {
                           previewText = SKILL_META[selectedCard.skillType].shortTag;
                         }

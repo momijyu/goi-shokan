@@ -171,7 +171,8 @@ export interface RunState {
   staircaseStep: 0 | 1 | 2 | 3;
   cardCostOverrides: Record<string, number>;
   mummifiedZeroIds: string[];
-  termAttackCountsInBattle?: Record<string, number>;
+  lastDamageTermInBattle?: string | null;
+  consecutiveSameTermAttackCount?: number;
   offeredUnseenEntriesInRun?: { term: string; floor: number }[];
 
   // Enemy state
@@ -686,7 +687,8 @@ export function startNewRun(
     staircaseStep: 0,
     cardCostOverrides: {},
     mummifiedZeroIds: [],
-    termAttackCountsInBattle: {},
+    lastDamageTermInBattle: null,
+    consecutiveSameTermAttackCount: 0,
     offeredUnseenEntriesInRun: [],
     enemy: firstEnemy,
     enemyHp: firstEnemy.maxHp,
@@ -827,7 +829,6 @@ function cloneStateForPreview(state: RunState, minEnergy: number): RunState {
     attrsPlayedThisBattle: [...state.attrsPlayedThisBattle],
     mummifiedZeroIds: [...state.mummifiedZeroIds],
     cardCostOverrides: { ...state.cardCostOverrides },
-    termAttackCountsInBattle: { ...(state.termAttackCountsInBattle ?? {}) },
     logs: [],
   };
 }
@@ -1748,7 +1749,10 @@ export function playCardFromHand(
       // Consume nextCardMult on first attack trigger
       state.nextCardMult = 1;
 
-      const priorRepeatCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
+      const priorRepeatCount =
+        state.lastDamageTermInBattle === card.term
+          ? state.consecutiveSameTermAttackCount ?? 0
+          : 0;
       const enemyDefenseMult = computeEnemyDefenseMult(
         state.enemy.gimmickType,
         state.cardsPlayedThisTurn,
@@ -1831,7 +1835,10 @@ export function playCardFromHand(
             state.battleMult
           ));
           state.nextCardMult = 1;
-          const priorRepeatCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
+          const priorRepeatCount =
+            state.lastDamageTermInBattle === card.term
+              ? state.consecutiveSameTermAttackCount ?? 0
+              : 0;
           const burstDefenseMult = computeEnemyDefenseMult(
             state.enemy.gimmickType,
             state.cardsPlayedThisTurn,
@@ -2025,7 +2032,10 @@ export function playCardFromHand(
               : Infinity;
             const pctLabel = Math.round(card.skillPower * 100);
             if (state.lastCombatAction.role === "attack") {
-              const priorRepeatCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
+              const priorRepeatCount =
+                state.lastDamageTermInBattle === card.term
+                  ? state.consecutiveSameTermAttackCount ?? 0
+                  : 0;
               const mimicDefMult = computeEnemyDefenseMult(
                 state.enemy.gimmickType,
                 state.cardsPlayedThisTurn,
@@ -2307,11 +2317,20 @@ export function playCardFromHand(
   state.lastOutput = lastBreakdown;
 
   if (totalDamageThisAction > 0) {
-    const prevTermCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
-    state.termAttackCountsInBattle = {
-      ...(state.termAttackCountsInBattle ?? {}),
-      [card.term]: prevTermCount + 1,
-    };
+    if (state.lastDamageTermInBattle === card.term) {
+      state.consecutiveSameTermAttackCount =
+        (state.consecutiveSameTermAttackCount ?? 0) + 1;
+    } else {
+      state.lastDamageTermInBattle = card.term;
+      state.consecutiveSameTermAttackCount = 1;
+    }
+  } else if (
+    state.lastDamageTermInBattle &&
+    card.term !== state.lastDamageTermInBattle
+  ) {
+    // Playing any other card (shield/skill) clears consecutive same-term resistance
+    state.lastDamageTermInBattle = null;
+    state.consecutiveSameTermAttackCount = 0;
   }
 
   if (totalDamageThisAction > state.maxDamageDealt) {
@@ -3511,7 +3530,8 @@ export function proceedNextBattleFloor(
     staircaseStep: 0,
     cardCostOverrides: {},
     mummifiedZeroIds: [],
-    termAttackCountsInBattle: {},
+    lastDamageTermInBattle: null,
+    consecutiveSameTermAttackCount: 0,
     enemy: nextEnemy,
     enemyHp: nextEnemy.maxHp,
     enemyShield: 0,

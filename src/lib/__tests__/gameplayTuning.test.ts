@@ -4,6 +4,7 @@ import { generateEndlessEnemy } from "../../data/enemies";
 import { getWordMaster } from "../../data/words";
 import {
   formatCombatAlignedNumber,
+  formatDefenseMetricNumber,
   formatIntegerWithCommas,
   formatPercentOfRemaining,
 } from "../bignum";
@@ -117,7 +118,7 @@ test("getRepeatableRelicStepMultiplier keeps first copy full and tapers duplicat
   assert.equal(afterSecond.permanentMultBonus, Number((4.2 * 2.3).toFixed(4)));
 });
 
-test("computeEnemyDefenseMult and playCardFromHand apply repeat_resist on repeated same-term attacks", () => {
+test("computeEnemyDefenseMult and playCardFromHand apply repeat_resist on consecutive same-term attacks and reset on another card", () => {
   assert.equal(computeEnemyDefenseMult("repeat_resist", 0, 2, false, 0), 1);
   assert.equal(computeEnemyDefenseMult("repeat_resist", 0, 2, false, 1), 0.55);
   assert.equal(computeEnemyDefenseMult("repeat_resist", 0, 2, false, 2), 0.25);
@@ -136,16 +137,18 @@ test("computeEnemyDefenseMult and playCardFromHand apply repeat_resist on repeat
     enemy: generateEndlessEnemy(3, 50000, () => 0.1),
     enemyHp: 100000,
     enemyShield: 0,
-    termAttackCountsInBattle: {},
+    lastDamageTermInBattle: null,
+    consecutiveSameTermAttackCount: 0,
   };
 
   const previewFirst = getCommandOutputPreview(repeatBossRun, cardA);
   const afterFirst = playCardFromHand(repeatBossRun, cardA.instanceId, "attack");
-  assert.equal(afterFirst.termAttackCountsInBattle?.[cardA.term], 1);
+  assert.equal(afterFirst.lastDamageTermInBattle, cardA.term);
+  assert.equal(afterFirst.consecutiveSameTermAttackCount, 1);
   assert.ok(previewFirst.attackHpDamage > 0);
   assert.ok(previewFirst.attackHpPercent > 0);
 
-  // Put another instance of cardA.term into hand to simulate reusing the same word
+  // Put another instance of cardA.term into hand to simulate consecutive reuse of the same word
   const secondInstance = { ...cardA, instanceId: `${cardA.instanceId}_copy` };
   const beforeSecond = {
     ...afterFirst,
@@ -154,13 +157,29 @@ test("computeEnemyDefenseMult and playCardFromHand apply repeat_resist on repeat
   const previewSecond = getCommandOutputPreview(beforeSecond, secondInstance);
   assert.ok(previewSecond.attackHpDamage < previewFirst.attackHpDamage);
 
-  // Using a different word still hits without repeat_resist penalty
-  const previewOther = getCommandOutputPreview(
+  // Playing a different card in between resets consecutive same-term resistance
+  const afterOther = playCardFromHand(
     { ...beforeSecond, hand: [cardB, secondInstance] },
-    cardB
+    cardB.instanceId,
+    "guard"
   );
-  assert.equal(beforeSecond.termAttackCountsInBattle?.[cardB.term] ?? 0, 0);
-  assert.ok(previewOther.attackHpDamage > 0);
+  assert.equal(afterOther.lastDamageTermInBattle, null);
+  assert.equal(afterOther.consecutiveSameTermAttackCount, 0);
+
+  const previewAfterReset = getCommandOutputPreview(afterOther, secondInstance);
+  const nonRepeatSameState = {
+    ...afterOther,
+    enemy: { ...afterOther.enemy, gimmickType: undefined },
+  };
+  const previewWithoutGimmick = getCommandOutputPreview(
+    nonRepeatSameState,
+    secondInstance
+  );
+  assert.equal(
+    previewAfterReset.attackHpDamage,
+    previewWithoutGimmick.attackHpDamage
+  );
+  assert.ok(previewAfterReset.attackHpDamage >= previewFirst.attackHpDamage);
 });
 
 test("evaluateDeckBalance flags missing defense and low-cost tempo accurately", () => {
@@ -245,8 +264,12 @@ test("buildCardRewardsFromSave guarantees 2 pool cards + 1 never-before-seen tri
   assert.equal(withRewards.offeredUnseenEntriesInRun?.[0].floor, 8);
 });
 
-test("combat number formatters add commas for player HP and align scientific scale above 1e72", () => {
+test("combat number formatters add commas for player HP, defense metrics, and align scientific scale above 1e72", () => {
   assert.equal(formatIntegerWithCommas(101214042437), "101,214,042,437");
+  assert.equal(formatDefenseMetricNumber(4208298), "4,208,298");
+  assert.equal(formatDefenseMetricNumber(4095844), "4,095,844");
+  assert.equal(formatDefenseMetricNumber(112454), "112,454");
+  assert.equal(formatDefenseMetricNumber(1.5e13), "1.50e13");
   assert.equal(formatPercentOfRemaining(2.94e210, 2.94e211), "10%");
   assert.equal(formatPercentOfRemaining(5e209, 2.94e211), "1.7%");
   assert.equal(formatPercentOfRemaining(1e200, 2.94e211), "<1%");
