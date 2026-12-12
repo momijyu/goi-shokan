@@ -96,6 +96,7 @@ import {
   saveActiveRunState,
   setFastDungeonModeInSave,
 } from "@/lib/storage";
+import { useWordNetDefinition } from "@/lib/wordDefinitions";
 import {
   ATTR_META,
   getEffectiveStats,
@@ -218,6 +219,29 @@ function formatAttackPreviewLabel(
             ? "<1%"
             : "0%";
   return `${multi}HP -${formatJapaneseNumber(hpDamage).text} (${pctText})`;
+}
+
+function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
+  const pilotMeaning = getPilotRewardMeaning(word.term);
+  const { def, ready } = useWordNetDefinition(
+    word.term,
+    !pilotMeaning,
+    word.skillType
+  );
+  const resolved = pilotMeaning ?? def;
+  return (
+    <div className="flex min-h-[1.875rem] items-start border-l-2 border-[#8A7348]/70 bg-[#0B0A0E] px-2 py-1">
+      <p className="line-clamp-2 text-[11px] leading-snug">
+        {resolved ? (
+          <span className="font-medium text-[#F7EEDB]">{resolved}</span>
+        ) : !ready ? (
+          <span className="text-[#8E8678]">語釈を読み込み中…</span>
+        ) : (
+          <span className="text-[#787166]">（辞書で詳細確認）</span>
+        )}
+      </p>
+    </div>
+  );
 }
 
 function DeckBalancePanel({
@@ -2461,9 +2485,8 @@ export default function DungeonPage() {
                     const rAttr = ATTR_META[selectedReward.attribute];
                     const rRank = RANK_META[selectedReward.rank];
                     const rSkill = SKILL_META[selectedReward.skillType];
-                    const pilotMeaning = getPilotRewardMeaning(selectedReward.term);
                     return (
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
                           <div className="flex min-w-0 items-center gap-1.5">
                             <span
@@ -2485,11 +2508,7 @@ export default function DungeonPage() {
                             <span className="text-[#69A3D9]">防{rStats.def}</span>
                           </div>
                         </div>
-                        {pilotMeaning && (
-                          <p className="text-[11px] font-medium leading-snug text-[#F7EEDB]">
-                            {pilotMeaning}
-                          </p>
-                        )}
+                        <RewardMeaningSlot word={selectedReward} />
                         <div className="flex items-center justify-between gap-2 text-[10px]">
                           <div className="flex items-center gap-1.5">
                             <span style={{ color: rAttr.color }} className="font-bold">
@@ -2512,16 +2531,10 @@ export default function DungeonPage() {
                           </button>
                         </div>
                         <p className="text-[11px] leading-snug text-[#CFC8B8]">
-                          {pilotMeaning ? (
-                            <>
-                              <span style={{ color: rSkill.color }} className="font-bold">
-                                {rSkill.shortTag}：
-                              </span>
-                              {selectedReward.skillDesc}
-                            </>
-                          ) : (
-                            selectedReward.skillDesc
-                          )}
+                          <span style={{ color: rSkill.color }} className="font-bold">
+                            {rSkill.shortTag}：
+                          </span>
+                          {selectedReward.skillDesc}
                         </p>
                       </div>
                     );
@@ -2552,30 +2565,34 @@ export default function DungeonPage() {
                 </button>
               </div>
 
-              {/* PC: Original 3-column full cards */}
-              <div className="hidden gap-2.5 lg:grid lg:grid-cols-3">
-                {run.cardChoices.map((c) => (
-                  <div key={c.instanceId} className="flex flex-col gap-1.5">
-                    <WordCard
-                      word={c}
-                      plusLevel={c.plusLevel}
-                      displayMode="reward"
-                      isTemporaryTrial={c.isTemporaryTrial}
-                      onClick={() => {
-                        setRun(chooseCardReward(run, c));
-                        setSelectedRewardCardId(null);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setDetailWord(c)}
-                      className="inline-flex w-full items-center justify-center gap-1.5 border border-[#3A332A] bg-[#121016] py-1.5 font-mono text-[11px] font-bold text-[#D4C8AE] transition-colors hover:border-[#8A7348] hover:bg-[#261E0E] hover:text-[#F4D06F]"
-                    >
-                      <BookOpen className="h-3.5 w-3.5" />
-                      <span>辞書で意味を見る</span>
-                    </button>
-                  </div>
-                ))}
+              {/* PC: Original 3-column full cards (Tap card = inspect dictionary, button = add to deck) */}
+              <div className="hidden space-y-2 lg:block">
+                <p className="font-mono text-[10.5px] text-[#8E8678]">
+                  カードをクリックで詳しい辞書・能力を確認 ／ 下のボタンでデッキに追加
+                </p>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {run.cardChoices.map((c) => (
+                    <div key={c.instanceId} className="flex flex-col gap-2">
+                      <WordCard
+                        word={c}
+                        plusLevel={c.plusLevel}
+                        displayMode="reward"
+                        isTemporaryTrial={c.isTemporaryTrial}
+                        onClick={() => setDetailWord(c)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRun(chooseCardReward(run, c));
+                          setSelectedRewardCardId(null);
+                        }}
+                        className="w-full cursor-pointer border border-[#D4AF37] bg-[#261E0E] py-2 font-serif text-xs font-extrabold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
+                      >
+                        『{c.term}』をデッキに加える
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <button
@@ -3547,6 +3564,23 @@ export default function DungeonPage() {
         isUnownedEncounter={Boolean(detailWord && !save.ownedWords[detailWord.term])}
         open={Boolean(detailWord)}
         onOpenChange={(open) => !open && setDetailWord(null)}
+        actionButton={
+          detailWord &&
+          run.phase === "reward_card" &&
+          run.cardChoices.some((c) => c.instanceId === detailWord.instanceId) ? (
+            <button
+              type="button"
+              onClick={() => {
+                setRun(chooseCardReward(run, detailWord));
+                setSelectedRewardCardId(null);
+                setDetailWord(null);
+              }}
+              className="w-full cursor-pointer border border-[#D4AF37] bg-[#261E0E] py-2 font-serif text-xs font-extrabold text-[#F4D06F] hover:bg-[#3A2E14]"
+            >
+              『{detailWord.term}』をデッキに加える
+            </button>
+          ) : undefined
+        }
       />
     </div>
   );
