@@ -97,9 +97,12 @@ export function WordCard({
     displayMode === "reward" ? getPilotRewardMeaning(word.term) : null;
   const { def: wordDef, ready: wordDefReady } = useWordNetDefinition(
     word.term,
-    displayMode === "meaning" && !compact && !mini,
+    (displayMode === "meaning" || (displayMode === "reward" && !pilotMeaning)) &&
+      !compact &&
+      !mini,
     word.skillType
   );
+  const resolvedRewardMeaning = pilotMeaning ?? wordDef;
 
   const isHighTier = word.rank === "SSR" || word.rank === "UR";
   const hasCorners = word.rank === "SR" || isHighTier;
@@ -303,17 +306,29 @@ export function WordCard({
         </div>
 
         {!compact && !mini && (
-          displayMode === "reward" && pilotMeaning ? (
+          displayMode === "reward" ? (
             <div className="mt-1.5 space-y-1 border-t border-white/10 pt-1.5">
-              <p className="line-clamp-2 text-[10.5px] font-medium leading-snug text-[#F7EEDB] break-words">
-                {pilotMeaning}
-              </p>
-              <p className="line-clamp-2 border-t border-white/10 pt-1 text-[10px] leading-snug text-[#CFC8B8] break-words">
-                <span style={{ color: skillMeta.color }} className="font-bold">
-                  {skillMeta.shortTag}：
-                </span>
-                {word.skillDesc}
-              </p>
+              <div className="flex h-[2.125rem] items-start overflow-hidden">
+                <p className="line-clamp-2 text-[10.5px] leading-snug break-words">
+                  {resolvedRewardMeaning ? (
+                    <span className="font-medium text-[#F7EEDB]">
+                      {resolvedRewardMeaning}
+                    </span>
+                  ) : !wordDefReady ? (
+                    <span className="text-[#8E8678]">語釈を読み込み中…</span>
+                  ) : (
+                    <span className="text-[#787166]">（辞書で詳細確認）</span>
+                  )}
+                </p>
+              </div>
+              <div className="flex min-h-[2.125rem] items-start border-t border-white/10 pt-1">
+                <p className="line-clamp-2 text-[10px] leading-snug text-[#CFC8B8] break-words">
+                  <span style={{ color: skillMeta.color }} className="font-bold">
+                    {skillMeta.shortTag}：
+                  </span>
+                  {word.skillDesc}
+                </p>
+              </div>
             </div>
           ) : (
             <div className="mt-2 space-y-1 border-t border-white/10 pt-1.5">
