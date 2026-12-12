@@ -58,7 +58,13 @@ import { SPECIAL_STAGES, STAGES } from "@/data/enemies";
 import { getPilotRewardMeaning } from "@/data/pilotRewardMeanings";
 import { getWordMaster } from "@/data/words";
 import { analyzeTextForPack, MINING_SAMPLE_TEXTS } from "@/lib/analyzer";
-import { formatJapaneseNumber, getTodayJstDateKey } from "@/lib/bignum";
+import {
+  formatCombatAlignedNumber,
+  formatIntegerWithCommas,
+  formatJapaneseNumber,
+  formatPercentOfRemaining,
+  getTodayJstDateKey,
+} from "@/lib/bignum";
 import {
   chooseCardReward,
   chooseRelicReward,
@@ -203,15 +209,24 @@ function buildDungeonRouteNodes(run: RunState): RouteNodeItem[] {
   return nodes;
 }
 
+function isScientificCombatScale(run: RunState): boolean {
+  return (
+    run.enemy.maxHp >= 1e72 ||
+    run.maxDamageDealt >= 1e72 ||
+    run.battleMult >= 1e72
+  );
+}
+
 function formatAttackPreviewLabel(
   hpDamage: number,
   rawDamage: number,
   hpPercent: number,
-  retriggers: number
+  retriggers: number,
+  useSciScale: boolean
 ): string {
   const multi = retriggers > 1 ? `${retriggers}連 ` : "";
   if (hpDamage <= 0 && rawDamage > 0) {
-    return `${multi}盾削 ${formatJapaneseNumber(rawDamage).text}`;
+    return `${multi}盾削 ${formatCombatAlignedNumber(rawDamage, useSciScale)}`;
   }
   const pctText =
     hpPercent >= 100
@@ -223,7 +238,7 @@ function formatAttackPreviewLabel(
           : hpDamage > 0
             ? "<1%"
             : "0%";
-  return `${multi}HP -${formatJapaneseNumber(hpDamage).text} (${pctText})`;
+  return `${multi}HP -${formatCombatAlignedNumber(hpDamage, useSciScale)} (${pctText})`;
 }
 
 function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
@@ -363,12 +378,13 @@ function getTransitionBannerText(run: RunState): string {
 }
 
 function renderRunMultiplierRows(run: RunState) {
+  const useSciScale = isScientificCombatScale(run);
   return (
     <div className="space-y-2 font-mono text-xs">
       <div className="flex justify-between">
         <span className="text-[#968E7E]">基礎加算</span>
         <span className="text-[#ECE6D8]">
-          +{formatJapaneseNumber(run.battleFlatAdd).text}
+          +{formatCombatAlignedNumber(run.battleFlatAdd, useSciScale)}
         </span>
       </div>
       <div className="flex items-center justify-between">
@@ -384,7 +400,7 @@ function renderRunMultiplierRows(run: RunState) {
               : "text-[#E3B94E]"
           }`}
         >
-          ×{formatJapaneseNumber(run.battleMult).text}
+          ×{formatCombatAlignedNumber(run.battleMult, useSciScale)}
         </motion.span>
       </div>
       <div className="flex justify-between">
@@ -395,7 +411,7 @@ function renderRunMultiplierRows(run: RunState) {
         <div className="flex justify-between">
           <span className="text-[#968E7E]">永続基礎倍率</span>
           <span className="font-bold text-[#E88A38]">
-            ×{formatJapaneseNumber(run.permanentBaseMult).text}
+            ×{formatCombatAlignedNumber(run.permanentBaseMult, useSciScale)}
           </span>
         </div>
       )}
@@ -410,14 +426,14 @@ function renderRunMultiplierRows(run: RunState) {
       <div className="flex justify-between">
         <span className="text-[#968E7E]">永続基礎値</span>
         <span className="font-bold text-[#9BD1B5]">
-          +{formatJapaneseNumber(run.permanentFlatAdd).text}
+          +{formatCombatAlignedNumber(run.permanentFlatAdd, useSciScale)}
         </span>
       </div>
       {run.tengenPermanentMult > 1 && (
         <div className="flex justify-between">
           <span className="text-[#968E7E]">天元永続倍率</span>
           <span className="font-bold text-[#F4D06F]">
-            ×{formatJapaneseNumber(run.tengenPermanentMult).text}
+            ×{formatCombatAlignedNumber(run.tengenPermanentMult, useSciScale)}
           </span>
         </div>
       )}
@@ -425,7 +441,7 @@ function renderRunMultiplierRows(run: RunState) {
         <div className="flex justify-between">
           <span className="text-[#968E7E]">永続昇格倍率</span>
           <span className="font-bold text-[#69A3D9]">
-            ×{formatJapaneseNumber(run.permanentMultBonus).text}
+            ×{formatCombatAlignedNumber(run.permanentMultBonus, useSciScale)}
           </span>
         </div>
       )}
@@ -436,7 +452,7 @@ function renderRunMultiplierRows(run: RunState) {
       <div className="flex justify-between border-t border-[#2A241E] pt-2">
         <span className="text-[#968E7E]">ラン最大出力</span>
         <span className="font-bold text-[#E3B94E]">
-          {formatJapaneseNumber(run.maxDamageDealt).text}
+          {formatCombatAlignedNumber(run.maxDamageDealt, useSciScale)}
         </span>
       </div>
     </div>
@@ -1317,7 +1333,9 @@ export default function DungeonPage() {
   const selectedCard = run.hand.find((c) => c.instanceId === selectedCardId) ?? null;
   const intent = getEnemyCurrentIntent(run);
   const lastFmt = run.lastOutput ? formatJapaneseNumber(run.lastOutput.finalOutput) : null;
+  const useSciScale = isScientificCombatScale(run);
   const enemyHpPct = Math.max(0, Math.min(100, (run.enemyHp / run.enemy.maxHp) * 100));
+  const enemyHpPctLabel = formatPercentOfRemaining(run.enemyHp, run.enemy.maxHp);
   const playerHpPct = Math.max(0, Math.min(100, (run.playerHp / run.playerMaxHp) * 100));
   const hasOverclock = run.relicIds.includes("overclock");
   const isChokerCapped =
@@ -1807,15 +1825,16 @@ export default function DungeonPage() {
                     <h2 className="truncate font-serif text-base font-extrabold text-[#F2ECE0]">
                       {run.enemy.name}
                     </h2>
-                    <div className="flex items-center justify-between font-mono text-[11px]">
-                      <span className="text-[#E05A47]">
-                        HP {formatJapaneseNumber(run.enemyHp).text} /{" "}
-                        {formatJapaneseNumber(run.enemy.maxHp).text}
+                    <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                      <span className="truncate text-[#E05A47]">
+                        HP {formatCombatAlignedNumber(run.enemyHp, useSciScale)} /{" "}
+                        {formatCombatAlignedNumber(run.enemy.maxHp, useSciScale)}{" "}
+                        <span className="text-[10px] opacity-90">({enemyHpPctLabel})</span>
                       </span>
                       {run.enemyShield > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-[#5B9BD5]">
+                        <span className="inline-flex shrink-0 items-center gap-0.5 text-[#5B9BD5]">
                           <Shield className="h-3 w-3" />
-                          {formatJapaneseNumber(run.enemyShield).text}
+                          {formatCombatAlignedNumber(run.enemyShield, useSciScale)}
                         </span>
                       )}
                     </div>
@@ -1861,7 +1880,7 @@ export default function DungeonPage() {
                             ? `盾 +${lastFmt.text}`
                             : run.lastOutput.role === "attack" || run.lastOutput.didDamage
                               ? `${lastFmt.text} DMG`
-                              : `倍率 ×${formatJapaneseNumber(run.battleMult).text}`}
+                              : `倍率 ×${formatCombatAlignedNumber(run.battleMult, useSciScale)}`}
                         </span>
                       </motion.div>
                     ) : (
@@ -1940,15 +1959,16 @@ export default function DungeonPage() {
 
                 {/* Enemy HP & Shield */}
                 <div className="mt-2 w-full max-w-xs space-y-1">
-                  <div className="flex items-center justify-between font-mono text-xs">
+                  <div className="flex items-center justify-between gap-2 font-mono text-xs">
                     <span className="text-[#E05A47]">
-                      HP {formatJapaneseNumber(run.enemyHp).text} /{" "}
-                      {formatJapaneseNumber(run.enemy.maxHp).text}
+                      HP {formatCombatAlignedNumber(run.enemyHp, useSciScale)} /{" "}
+                      {formatCombatAlignedNumber(run.enemy.maxHp, useSciScale)}{" "}
+                      <span className="text-[11px] opacity-90">({enemyHpPctLabel})</span>
                     </span>
                     {run.enemyShield > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[#5B9BD5]">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[#5B9BD5]">
                         <Shield className="h-3 w-3" />
-                        {formatJapaneseNumber(run.enemyShield).text}
+                        {formatCombatAlignedNumber(run.enemyShield, useSciScale)}
                       </span>
                     )}
                   </div>
@@ -1977,7 +1997,7 @@ export default function DungeonPage() {
                             ? "ぼうぎょ"
                             : "スキル"}
                         ）： 基礎{run.lastOutput.baseOutput} × 倍率
-                        {formatJapaneseNumber(run.lastOutput.multiplier).text}
+                        {formatCombatAlignedNumber(run.lastOutput.multiplier, useSciScale)}
                         {run.lastOutput.retriggers > 1
                           ? ` ／ ${run.lastOutput.retriggers}連発動`
                           : ""}
@@ -2004,8 +2024,9 @@ export default function DungeonPage() {
                     <Heart className="h-3 w-3 text-[#C93A2B]" />
                     体力
                   </span>
-                  <span className="font-bold text-[#ECE6D8]">
-                    {run.playerHp} / {run.playerMaxHp}
+                  <span className="block break-all text-[11px] font-bold leading-tight text-[#ECE6D8] tabular-nums sm:text-xs">
+                    {formatIntegerWithCommas(run.playerHp)} /{" "}
+                    {formatIntegerWithCommas(run.playerMaxHp)}
                   </span>
                   <div className="mt-1 h-1.5 w-full bg-[#0B0A0E]">
                     <div
@@ -2305,7 +2326,8 @@ export default function DungeonPage() {
                             commandPreview.attackHpDamage,
                             commandPreview.attackDamage,
                             commandPreview.attackHpPercent,
-                            commandPreview.attackRetriggers
+                            commandPreview.attackRetriggers,
+                            useSciScale
                           );
                           isLethalPreview = commandPreview.attackLethal;
                         } else if (cmd.role === "guard") {
@@ -2316,14 +2338,15 @@ export default function DungeonPage() {
                               commandPreview.guardRetriggers > 1
                                 ? `${commandPreview.guardRetriggers}連 `
                                 : "";
-                            previewText = `${multi}盾 +${formatJapaneseNumber(commandPreview.guardShield).text}`;
+                            previewText = `${multi}盾 +${formatCombatAlignedNumber(commandPreview.guardShield, useSciScale)}`;
                           }
                         } else if (commandPreview.skillDamage > 0) {
                           previewText = formatAttackPreviewLabel(
                             commandPreview.skillHpDamage,
                             commandPreview.skillDamage,
                             commandPreview.skillHpPercent,
-                            commandPreview.skillRetriggers
+                            commandPreview.skillRetriggers,
+                            useSciScale
                           );
                           isLethalPreview =
                             commandPreview.skillHpDamage >= run.enemyHp;
@@ -2332,7 +2355,7 @@ export default function DungeonPage() {
                             commandPreview.skillRetriggers > 1
                               ? `${commandPreview.skillRetriggers}連 `
                               : "";
-                          previewText = `${multi}盾 +${formatJapaneseNumber(commandPreview.skillShield).text}`;
+                          previewText = `${multi}盾 +${formatCombatAlignedNumber(commandPreview.skillShield, useSciScale)}`;
                         } else {
                           previewText = SKILL_META[selectedCard.skillType].shortTag;
                         }
@@ -3021,9 +3044,10 @@ export default function DungeonPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 lg:gap-2">
-                  <span className="inline-flex items-center gap-1 border border-[#2F7D5B] bg-[#11221B] px-2 py-0.5 font-mono text-[11px] font-bold text-[#57B889] lg:px-2.5 lg:py-1 lg:text-xs">
-                    <Heart className="h-3 w-3 lg:h-3.5 lg:w-3.5" />
-                    {run.playerHp}/{run.playerMaxHp}
+                  <span className="inline-flex items-center gap-1 border border-[#2F7D5B] bg-[#11221B] px-2 py-0.5 font-mono text-[11px] font-bold text-[#57B889] tabular-nums lg:px-2.5 lg:py-1 lg:text-xs">
+                    <Heart className="h-3 w-3 shrink-0 lg:h-3.5 lg:w-3.5" />
+                    {formatIntegerWithCommas(run.playerHp)}/
+                    {formatIntegerWithCommas(run.playerMaxHp)}
                   </span>
                   <span className="shrink-0 border border-[#8A7348] bg-[#16131C] px-2 py-0.5 font-mono text-[11px] font-bold text-[#E3B94E] lg:px-2.5 lg:py-1 lg:text-xs">
                     残 {run.libraryActionsRemaining}回
@@ -3040,12 +3064,12 @@ export default function DungeonPage() {
                   className="w-full border border-[#2F7D5B] bg-[#11221B] px-2 py-2 font-serif text-xs font-bold text-[#57B889] hover:bg-[#173026] disabled:cursor-not-allowed disabled:opacity-40 lg:px-3 lg:py-2.5 lg:text-sm"
                 >
                   <span className="lg:hidden">
-                    {isAscetic ? "休息不可（禁欲）" : `休息 (HP+${healAmt})`}
+                    {isAscetic ? "休息不可（禁欲）" : `休息 (HP+${formatIntegerWithCommas(healAmt)})`}
                   </span>
                   <span className="hidden lg:inline">
                     {isAscetic
                       ? "書庫で休息する（禁欲の代償により利用不可）"
-                      : `書庫で休息する（HP+${healAmt}／最大HPの35%回復）`}
+                      : `書庫で休息する（HP+${formatIntegerWithCommas(healAmt)}／最大HPの35%回復）`}
                   </span>
                 </button>
                 <button

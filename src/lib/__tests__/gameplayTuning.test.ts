@@ -3,6 +3,11 @@ import test from "node:test";
 import { generateEndlessEnemy } from "../../data/enemies";
 import { getWordMaster } from "../../data/words";
 import {
+  formatCombatAlignedNumber,
+  formatIntegerWithCommas,
+  formatPercentOfRemaining,
+} from "../bignum";
+import {
   buildCardRewardsFromSave,
   chooseRelicReward,
   computeEnemyDefenseMult,
@@ -237,4 +242,17 @@ test("buildCardRewardsFromSave guarantees 2 pool cards + 1 never-before-seen tri
   assert.equal(withRewards.offeredUnseenEntriesInRun?.length, 1);
   assert.equal(withRewards.offeredUnseenEntriesInRun?.[0].term, trialChoice.term);
   assert.equal(withRewards.offeredUnseenEntriesInRun?.[0].floor, 8);
+});
+
+test("combat number formatters add commas for player HP and align scientific scale above 1e72", () => {
+  assert.equal(formatIntegerWithCommas(101214042437), "101,214,042,437");
+  assert.equal(formatPercentOfRemaining(2.94e210, 2.94e211), "10%");
+  assert.equal(formatPercentOfRemaining(5e209, 2.94e211), "1.7%");
+  assert.equal(formatPercentOfRemaining(1e200, 2.94e211), "<1%");
+
+  // Below 1e72 scale: Japanese units
+  assert.equal(formatCombatAlignedNumber(1.33e57, false), "13.3阿僧祇");
+  // Above 1e72 scale: multiplier aligns with scientific notation instead of mixing 阿僧祇 vs e211
+  assert.equal(formatCombatAlignedNumber(1.33e57, true), "1.33e57");
+  assert.equal(formatCombatAlignedNumber(2.94e211, true), "2.94e211");
 });
