@@ -687,7 +687,8 @@ export const RELIC_LIST: RelicDef[] = [
     rankLabel: "重複可",
     category: "scaling",
     isRepeatable: true,
-    description: "【何回でも出現・重複可】全カードの永続基礎出力を ×2.8 ＆ 基礎加算 +120 する。",
+    description:
+      "【重複可・2個目以降は緩やかに減衰】全カードの永続基礎出力を ×2.8 ＆ 基礎加算 +120 する。",
     flavor: "幾重にも塗り重ねられた墨が、凡百の語彙に圧倒的な質量を宿す。",
   },
   {
@@ -705,7 +706,8 @@ export const RELIC_LIST: RelicDef[] = [
     rankLabel: "重複可",
     category: "scaling",
     isRepeatable: true,
-    description: "【何回でも出現・重複可】永続初期乗算倍率を ×4.2 ＆ 毎ターン最大コスト +1・ドロー +1 する。",
+    description:
+      "【重複可・2個目以降は緩やかに減衰】永続初期乗算倍率を ×4.2 ＆ 毎ターン最大コスト +1・ドロー +1 する。",
     flavor: "無数の結晶が共鳴し、思考の回転速度と出力を同時に引き上げる。",
   },
   {
@@ -714,7 +716,8 @@ export const RELIC_LIST: RelicDef[] = [
     rankLabel: "重複可",
     category: "scaling",
     isRepeatable: true,
-    description: "【何回でも出現・重複可】永続初期乗算倍率を ×5.5 ＆ 最大HP +15% する。",
+    description:
+      "【重複可・2個目以降は緩やかに減衰】永続初期乗算倍率を ×5.5 ＆ 最大HP +15% する。",
     flavor: "ページの間に挟まれた一枚の栞が、物語の格と生命力を力強く押し上げる。",
   },
 ];

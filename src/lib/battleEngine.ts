@@ -786,11 +786,15 @@ export function getEffectiveCardCost(state: RunState, card: BattleCard): number 
 
 export interface CommandOutputPreview {
   attackDamage: number;
+  attackHpDamage: number;
+  attackHpPercent: number;
   attackRetriggers: number;
   attackLethal: boolean;
   guardShield: number;
   guardRetriggers: number;
   skillDamage: number;
+  skillHpDamage: number;
+  skillHpPercent: number;
   skillShield: number;
   skillRetriggers: number;
 }
@@ -827,11 +831,15 @@ export function getCommandOutputPreview(
   if (state.phase !== "battle") {
     return {
       attackDamage: 0,
+      attackHpDamage: 0,
+      attackHpPercent: 0,
       attackRetriggers: 1,
       attackLethal: false,
       guardShield: 0,
       guardRetriggers: 1,
       skillDamage: 0,
+      skillHpDamage: 0,
+      skillHpPercent: 0,
       skillShield: 0,
       skillRetriggers: 1,
     };
@@ -847,6 +855,11 @@ export function getCommandOutputPreview(
     "attack"
   );
   const attackDamage = atkRes.lastOutput?.didDamage ? atkRes.lastOutput.finalOutput : 0;
+  const attackHpDamage = Math.max(0, state.enemyHp - atkRes.enemyHp);
+  const attackHpPercent =
+    state.enemyHp > 0
+      ? Math.min(100, (attackHpDamage / state.enemyHp) * 100)
+      : 0;
   const attackRetriggers = atkRes.lastOutput?.retriggers ?? 1;
   const attackLethal = attackDamage > 0 && atkRes.enemyHp <= 0;
 
@@ -868,16 +881,25 @@ export function getCommandOutputPreview(
     "skill"
   );
   const skillDamage = skillRes.lastOutput?.didDamage ? skillRes.lastOutput.finalOutput : 0;
+  const skillHpDamage = Math.max(0, state.enemyHp - skillRes.enemyHp);
+  const skillHpPercent =
+    state.enemyHp > 0
+      ? Math.min(100, (skillHpDamage / state.enemyHp) * 100)
+      : 0;
   const skillShield = skillRes.lastOutput?.didShield ? skillRes.lastOutput.finalOutput : 0;
   const skillRetriggers = skillRes.lastOutput?.retriggers ?? 1;
 
   return {
     attackDamage,
+    attackHpDamage,
+    attackHpPercent,
     attackRetriggers,
     attackLethal,
     guardShield,
     guardRetriggers,
     skillDamage,
+    skillHpDamage,
+    skillHpPercent,
     skillShield,
     skillRetriggers,
   };
@@ -2899,11 +2921,53 @@ export function chooseCardReward(
   return advanceToNextFloorOrEvent(state);
 }
 
+export type RepeatableMultRelicId =
+  | "blessing_mult_2"
+  | "blessing_exp_015"
+  | "blessing_flat_1000";
+
+const REPEATABLE_MULT_TIERS: Record<RepeatableMultRelicId, [number, number, number]> = {
+  blessing_mult_2: [4.2, 2.3, 1.7],
+  blessing_exp_015: [5.5, 2.8, 1.9],
+  blessing_flat_1000: [2.8, 1.9, 1.5],
+};
+
+/**
+ * Keeps the 1st pickup at full power while gently tapering 2nd+ copies
+ * of repeatable permanent multiplier relics to avoid runaway snowballing.
+ */
+export function getRepeatableRelicStepMultiplier(
+  relicId: RepeatableMultRelicId,
+  priorOwnedCount: number
+): number {
+  const tiers = REPEATABLE_MULT_TIERS[relicId];
+  if (priorOwnedCount <= 0) return tiers[0];
+  if (priorOwnedCount === 1) return tiers[1];
+  if (priorOwnedCount === 2) return tiers[2];
+  return Math.max(1.25, Number((tiers[0] / (1 + priorOwnedCount * 0.9)).toFixed(2)));
+}
+
 export function chooseRelicReward(
   prev: RunState,
   relic: RelicDef | null
 ): RunState {
   if (prev.phase !== "reward_relic") return prev;
+  const priorCount = relic
+    ? prev.relicIds.filter((id) => id === relic.id).length
+    : 0;
+  const crystalMult =
+    relic?.id === "blessing_mult_2"
+      ? getRepeatableRelicStepMultiplier("blessing_mult_2", priorCount)
+      : 1;
+  const bookmarkMult =
+    relic?.id === "blessing_exp_015"
+      ? getRepeatableRelicStepMultiplier("blessing_exp_015", priorCount)
+      : 1;
+  const inkMult =
+    relic?.id === "blessing_flat_1000"
+      ? getRepeatableRelicStepMultiplier("blessing_flat_1000", priorCount)
+      : 1;
+
   const state: RunState = {
     ...prev,
     logs: [...prev.logs],
@@ -2918,13 +2982,13 @@ export function chooseRelicReward(
         : prev.permanentFlatAdd,
     permanentBaseMult:
       relic?.id === "blessing_flat_1000"
-        ? Number((prev.permanentBaseMult * 2.8).toFixed(4))
+        ? Number((prev.permanentBaseMult * inkMult).toFixed(4))
         : prev.permanentBaseMult,
     permanentMultBonus:
       relic?.id === "blessing_mult_2"
-        ? Number((prev.permanentMultBonus * 4.2).toFixed(4))
+        ? Number((prev.permanentMultBonus * crystalMult).toFixed(4))
         : relic?.id === "blessing_exp_015"
-          ? Number((prev.permanentMultBonus * 5.5).toFixed(4))
+          ? Number((prev.permanentMultBonus * bookmarkMult).toFixed(4))
           : prev.permanentMultBonus,
   };
 
@@ -2939,13 +3003,24 @@ export function chooseRelicReward(
     state.playerMaxHp += 25;
     state.playerHp += 25;
     state.logs.unshift("『血染めの筆』を獲得！最大HP +25（毎カード自傷HP4＆戦闘乗算×1.25）。");
+  } else if (relic.id === "blessing_flat_1000") {
+    const copyTag = priorCount > 0 ? `（${priorCount + 1}個目）` : "";
+    state.logs.unshift(
+      `『剛腕の霊墨』${copyTag}を獲得！永続基礎 ×${inkMult} ＆ 基礎加算 +120！`
+    );
   } else if (relic.id === "blessing_mult_2") {
-    state.logs.unshift("『極光の結晶』を獲得！永続乗算 ×4.2 ＆ 毎ターン最大コスト+1・ドロー+1！");
+    const copyTag = priorCount > 0 ? `（${priorCount + 1}個目）` : "";
+    state.logs.unshift(
+      `『極光の結晶』${copyTag}を獲得！永続乗算 ×${crystalMult} ＆ 毎ターン最大コスト+1・ドロー+1！`
+    );
   } else if (relic.id === "blessing_exp_015") {
     const hpUp = Math.max(5, Math.floor(state.playerMaxHp * 0.15));
     state.playerMaxHp += hpUp;
     state.playerHp += hpUp;
-    state.logs.unshift(`『次元の栞』を獲得！永続乗算 ×5.5 ＆ 最大HP +${hpUp}！`);
+    const copyTag = priorCount > 0 ? `（${priorCount + 1}個目）` : "";
+    state.logs.unshift(
+      `『次元の栞』${copyTag}を獲得！永続乗算 ×${bookmarkMult} ＆ 最大HP +${hpUp}！`
+    );
   }
 
   state.logs = state.logs.slice(0, 20);
@@ -3312,4 +3387,151 @@ export function getRelicLabels(relicIds: string[]): RelicDef[] {
   return relicIds
     .map((id) => getRelicDef(id))
     .filter((r): r is RelicDef => Boolean(r));
+}
+
+export type DeckAxisLevel = "good" | "ok" | "low";
+
+export interface DeckAxisSummary {
+  key: "attack" | "defense" | "tempo" | "scaling";
+  label: string;
+  level: DeckAxisLevel;
+  statusLabel: string;
+  detail: string;
+}
+
+export interface DeckBalanceReport {
+  axes: DeckAxisSummary[];
+  tips: string[];
+}
+
+/**
+ * Evaluates a pre-run deck pool on 4 practical combat axes (attack, defense,
+ * low-cost tempo, and multiplier/draw support) to highlight blind spots before entry.
+ */
+export function evaluateDeckBalance(
+  poolWords: WordMasterEntry[],
+  aceWord?: WordMasterEntry | null
+): DeckBalanceReport {
+  const seen = new Set<string>();
+  const cards: WordMasterEntry[] = [];
+  for (const w of [...(aceWord ? [aceWord] : []), ...poolWords]) {
+    if (!w || seen.has(w.term)) continue;
+    seen.add(w.term);
+    cards.push(w);
+  }
+
+  const total = Math.max(1, cards.length);
+  const avgAtk = cards.reduce((s, w) => s + w.baseAtk, 0) / total;
+  const avgDef = cards.reduce((s, w) => s + w.baseDef, 0) / total;
+  const heavyAttackers = cards.filter(
+    (w) => w.baseAtk >= 14 || w.skillType === "pierce_burst"
+  ).length;
+  const sturdyDefenders = cards.filter(
+    (w) =>
+      w.baseDef >= 12 ||
+      w.attribute === "matter" ||
+      w.skillType === "weaken"
+  ).length;
+  const lowCostCount = cards.filter((w) => w.cost <= 1).length;
+  const lowCostRatio = lowCostCount / total;
+  const scalingAndDrawCount = cards.filter(
+    (w) =>
+      w.skillType !== "chaos_curse" &&
+      w.skillType !== "weaken"
+  ).length;
+  const multSkillCount = cards.filter((w) =>
+    [
+      "mult_next",
+      "mult_battle",
+      "retrigger_next",
+      "pierce_burst",
+      "cost_amp",
+      "skill_chain",
+      "accumulate_cards",
+      "diversity_mult",
+      "guard_stock",
+      "desperation_mult",
+      "sacrifice_mult",
+      "moroha_edge",
+      "english_link",
+    ].includes(w.skillType)
+  ).length;
+
+  const attackLevel: DeckAxisLevel =
+    avgAtk >= 12 || heavyAttackers >= 3
+      ? "good"
+      : avgAtk >= 9 || heavyAttackers >= 1
+        ? "ok"
+        : "low";
+  const defenseLevel: DeckAxisLevel =
+    avgDef >= 11 && sturdyDefenders >= 3
+      ? "good"
+      : avgDef >= 8 || sturdyDefenders >= 2
+        ? "ok"
+        : "low";
+  const tempoLevel: DeckAxisLevel =
+    lowCostRatio >= 0.45 && lowCostCount >= 3
+      ? "good"
+      : lowCostRatio >= 0.25 && lowCostCount >= 2
+        ? "ok"
+        : "low";
+  const scalingLevel: DeckAxisLevel =
+    multSkillCount >= 3 && scalingAndDrawCount >= 4
+      ? "good"
+      : multSkillCount >= 1
+        ? "ok"
+        : "low";
+
+  const statusText = (lv: DeckAxisLevel) =>
+    lv === "good" ? "十分" : lv === "ok" ? "標準" : "不足気味";
+
+  const axes: DeckAxisSummary[] = [
+    {
+      key: "attack",
+      label: "攻撃",
+      level: attackLevel,
+      statusLabel: statusText(attackLevel),
+      detail: `平均攻 ${avgAtk.toFixed(1)}`,
+    },
+    {
+      key: "defense",
+      label: "防御",
+      level: defenseLevel,
+      statusLabel: statusText(defenseLevel),
+      detail: `平均防 ${avgDef.toFixed(1)}`,
+    },
+    {
+      key: "tempo",
+      label: "手数",
+      level: tempoLevel,
+      statusLabel: statusText(tempoLevel),
+      detail: `0〜1コス ${lowCostCount}/${cards.length}`,
+    },
+    {
+      key: "scaling",
+      label: "乗算",
+      level: scalingLevel,
+      statusLabel: statusText(scalingLevel),
+      detail: `倍率系 ${multSkillCount}枚`,
+    },
+  ];
+
+  const tips: string[] = [];
+  if (defenseLevel === "low") {
+    tips.push("防御が薄めです：『物』属性や防御値の高い語彙を1〜2枚加えると安定します。");
+  }
+  if (tempoLevel === "low") {
+    tips.push("重い札が多めです：コスト0〜1の軽い語彙を増やすと初動や連撃障壁が楽になります。");
+  }
+  if (attackLevel === "low") {
+    tips.push("決定打が控えめです：基礎攻撃の高い札や倍率スキルを1〜2枚混ぜるのがおすすめです。");
+  }
+  if (scalingLevel === "low") {
+    tips.push("乗算・再発動札が少なめです：第2層以降や無間を狙うなら倍率系スキルがあると伸びます。");
+  }
+  if (tips.length === 0) {
+    tips.push("攻守・手数・乗算のバランスが整っています。この編成で問題なく出撃できます。");
+  }
+
+  return { axes, tips };
 }

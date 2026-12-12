@@ -260,16 +260,21 @@ export function generateEndlessEnemy(floor: number, baseHp: number, rng: () => n
   const spriteId = ENDLESS_SPRITES[Math.floor(rng() * ENDLESS_SPRITES.length)];
   const attribute = ENDLESS_ATTRS[Math.floor(rng() * ENDLESS_ATTRS.length)];
 
-  // 2-stage exponential HP scaling: ~2.55^depth up to ~50th battle (京〜垓), accelerating in deep Endless (~100th battle = 無量大数)
-  const anchor = Math.max(baseHp, 3500);
-  const earlyDepth = Math.min(43, endlessDepth);
+  // Smooth Endless entry (first 4 depths ramp gently ×1.55 from stage boss HP),
+  // then accelerate through mid (×2.65) and deep Endless (×8.5) so deep runs still reach 京〜無量大数.
+  const anchor = Math.max(baseHp, 500);
+  const introDepth = Math.min(4, endlessDepth);
+  const midDepth = Math.max(0, Math.min(39, endlessDepth - 4));
   const deepDepth = Math.max(0, endlessDepth - 43);
   const rawHp =
-    anchor * Math.pow(2.55, earlyDepth) * Math.pow(8.5, deepDepth);
+    anchor *
+    Math.pow(1.55, introDepth) *
+    Math.pow(2.65, midDepth) *
+    Math.pow(8.5, deepDepth);
   const hp = Number.isFinite(rawHp) ? Math.min(1e300, Math.floor(rawHp)) : 1e300;
   const atkScale = Math.min(
     1e12,
-    Math.floor(34 * Math.pow(1.08, endlessDepth))
+    Math.floor(24 * Math.pow(1.075, endlessDepth))
   );
   const isBoss = endlessDepth % 3 === 0;
 

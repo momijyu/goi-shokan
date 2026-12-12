@@ -59,6 +59,7 @@ import {
   chooseCardReward,
   chooseRelicReward,
   endPlayerTurn,
+  evaluateDeckBalance,
   getCommandOutputPreview,
   getDynamicSkillPreview,
   getEffectiveCardCost,
@@ -93,6 +94,7 @@ import {
   recordRunResultInSave,
   saveActiveRunState,
 } from "@/lib/storage";
+import { useWordNetDefinition } from "@/lib/wordDefinitions";
 import {
   ATTR_META,
   getEffectiveStats,
@@ -102,6 +104,7 @@ import {
   type BattleCard,
   type CommandRole,
   type RelicDef,
+  type WordMasterEntry,
 } from "@/types/game";
 
 interface RouteNodeItem {
@@ -191,6 +194,87 @@ function buildDungeonRouteNodes(run: RunState): RouteNodeItem[] {
     }
   }
   return nodes;
+}
+
+function formatAttackPreviewLabel(
+  hpDamage: number,
+  rawDamage: number,
+  hpPercent: number,
+  retriggers: number
+): string {
+  const multi = retriggers > 1 ? `${retriggers}連 ` : "";
+  if (hpDamage <= 0 && rawDamage > 0) {
+    return `${multi}盾削 ${formatJapaneseNumber(rawDamage).text}`;
+  }
+  const pctText =
+    hpPercent >= 100
+      ? "100%"
+      : hpPercent >= 10
+        ? `${Math.round(hpPercent)}%`
+        : hpPercent >= 1
+          ? `${hpPercent.toFixed(1)}%`
+          : hpDamage > 0
+            ? "<1%"
+            : "0%";
+  return `${multi}HP -${formatJapaneseNumber(hpDamage).text} (${pctText})`;
+}
+
+function RewardMeaningLine({ word }: { word: WordMasterEntry }) {
+  const { def, ready } = useWordNetDefinition(word.term, true, word.skillType);
+  return (
+    <div className="border border-[#3E3427] bg-[#0B0A0E] px-2.5 py-1.5 text-[11px] leading-snug text-[#EFE7D6]">
+      <span className="mr-1.5 font-mono text-[10px] font-bold text-[#A89262]">
+        意味
+      </span>
+      <span className="line-clamp-2 inline">
+        {def ? def : !ready ? "語釈を読み込み中…" : "辞書から確認できます"}
+      </span>
+    </div>
+  );
+}
+
+function DeckBalancePanel({
+  poolWords,
+  aceWord,
+}: {
+  poolWords: WordMasterEntry[];
+  aceWord: WordMasterEntry | null;
+}) {
+  const report = evaluateDeckBalance(poolWords, aceWord);
+  const badgeClass = (lv: "good" | "ok" | "low") =>
+    lv === "good"
+      ? "border-[#3C7D60] bg-[#142D22] text-[#7AC7A2]"
+      : lv === "ok"
+        ? "border-[#3A332A] bg-[#16141C] text-[#CFC8B8]"
+        : "border-[#9A6B2F] bg-[#281C0E] text-[#F4D06F]";
+
+  return (
+    <div className="space-y-2 border border-[#2E2822] bg-[#0B0A0E] p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[10px] font-bold tracking-wider text-[#A89262]">
+          出撃前バランス診断
+        </span>
+        <span className="font-mono text-[10px] text-[#787166]">
+          対象 {poolWords.length}語
+        </span>
+      </div>
+      <div className="grid grid-cols-4 gap-1">
+        {report.axes.map((ax) => (
+          <div
+            key={ax.key}
+            title={ax.detail}
+            className={`border px-1.5 py-1 text-center font-mono ${badgeClass(ax.level)}`}
+          >
+            <div className="text-[10px] opacity-85">{ax.label}</div>
+            <div className="text-[10.5px] font-bold leading-tight">
+              {ax.statusLabel}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="text-[10.5px] leading-snug text-[#B8B0A0]">{report.tips[0]}</p>
+    </div>
+  );
 }
 
 function getTransitionBannerText(run: RunState): string {
@@ -699,6 +783,9 @@ export default function DungeonPage() {
   if (!run) {
     const aceWord =
       save.ownedWords[save.aceTerm] ?? getWordMaster(save.aceTerm) ?? getWordMaster("示唆")!;
+    const poolWords = save.deckPoolTerms
+      .map((t): WordMasterEntry | undefined => save.ownedWords[t] ?? getWordMaster(t))
+      .filter((w): w is WordMasterEntry => Boolean(w));
     const presets = save.deckPresets ?? [];
     const activePreset = presets.find((p) => p.id === save.activePresetId) ?? null;
 
@@ -804,6 +891,7 @@ export default function DungeonPage() {
               </select>
             </div>
           )}
+          <DeckBalancePanel poolWords={poolWords} aceWord={aceWord} />
         </div>
 
         {/* Daily Labyrinth Banner */}
@@ -943,6 +1031,8 @@ export default function DungeonPage() {
                 語
               </p>
             </div>
+
+            <DeckBalancePanel poolWords={poolWords} aceWord={aceWord} />
           </div>
         </div>
 
@@ -2051,11 +2141,12 @@ export default function DungeonPage() {
                       let isLethalPreview = false;
                       if (commandPreview && selectedCard) {
                         if (cmd.role === "attack") {
-                          const multi =
-                            commandPreview.attackRetriggers > 1
-                              ? `${commandPreview.attackRetriggers}連 `
-                              : "";
-                          previewText = `${multi}約${formatJapaneseNumber(commandPreview.attackDamage).text}`;
+                          previewText = formatAttackPreviewLabel(
+                            commandPreview.attackHpDamage,
+                            commandPreview.attackDamage,
+                            commandPreview.attackHpPercent,
+                            commandPreview.attackRetriggers
+                          );
                           isLethalPreview = commandPreview.attackLethal;
                         } else if (cmd.role === "guard") {
                           if (guardLocked) {
@@ -2068,11 +2159,14 @@ export default function DungeonPage() {
                             previewText = `${multi}盾 +${formatJapaneseNumber(commandPreview.guardShield).text}`;
                           }
                         } else if (commandPreview.skillDamage > 0) {
-                          const multi =
-                            commandPreview.skillRetriggers > 1
-                              ? `${commandPreview.skillRetriggers}連 `
-                              : "";
-                          previewText = `${multi}攻約${formatJapaneseNumber(commandPreview.skillDamage).text}`;
+                          previewText = formatAttackPreviewLabel(
+                            commandPreview.skillHpDamage,
+                            commandPreview.skillDamage,
+                            commandPreview.skillHpPercent,
+                            commandPreview.skillRetriggers
+                          );
+                          isLethalPreview =
+                            commandPreview.skillHpDamage >= run.enemyHp;
                         } else if (commandPreview.skillShield > 0) {
                           const multi =
                             commandPreview.skillRetriggers > 1
@@ -2405,6 +2499,7 @@ export default function DungeonPage() {
                         <p className="text-[11px] leading-snug text-[#CFC8B8]">
                           {selectedReward.skillDesc}
                         </p>
+                        <RewardMeaningLine word={selectedReward} />
                       </div>
                     );
                   })() : (
@@ -2448,6 +2543,7 @@ export default function DungeonPage() {
                         setSelectedRewardCardId(null);
                       }}
                     />
+                    <RewardMeaningLine word={c} />
                     <button
                       type="button"
                       onClick={() => setDetailWord(c)}

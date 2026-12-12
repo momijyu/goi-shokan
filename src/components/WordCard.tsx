@@ -94,7 +94,8 @@ export function WordCard({
   const stats = getEffectiveStats(word, plusLevel);
   const { def: wordDef, ready: wordDefReady } = useWordNetDefinition(
     word.term,
-    displayMode === "meaning" && !compact && !mini
+    displayMode === "meaning" && !compact && !mini,
+    word.skillType
   );
 
   const isHighTier = word.rank === "SSR" || word.rank === "UR";
