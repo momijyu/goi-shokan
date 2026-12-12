@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Crown,
+  HelpCircle,
   LayoutGrid,
   Plus,
   Rows3,
@@ -18,13 +19,21 @@ import {
 } from "lucide-react";
 import { AttributeGuideBar } from "@/components/AttributeGuideBar";
 import { useSaveData } from "@/components/GameShell";
-import { WordCard } from "@/components/WordCard";
+import {
+  WordCard,
+  WordCardDisplayToggle,
+  type WordCardDisplayMode,
+} from "@/components/WordCard";
 import { WordDetailDialog } from "@/components/WordDetailDialog";
 import {
   filterAndSortWords,
   WordFilterBar,
   type WordFilterState,
 } from "@/components/WordFilterBar";
+import {
+  selectQuizTargets,
+  WordQuizDialog,
+} from "@/components/WordQuizDialog";
 import {
   applyDeckPresetInSave,
   deleteDeckPresetInSave,
@@ -40,6 +49,7 @@ import {
   SKILL_META,
   type Attribute,
   type OwnedWord,
+  type WordMasterEntry,
 } from "@/types/game";
 
 export default function DeckPage() {
@@ -57,6 +67,13 @@ export default function DeckPage() {
   const [mobileTwoCol, setMobileTwoCol] = useState(true);
   const [presetNameInput, setPresetNameInput] = useState("");
   const [presetsOpen, setPresetsOpen] = useState(true);
+  const [cardDisplayMode, setCardDisplayMode] =
+    useState<WordCardDisplayMode>("meaning");
+  const [quizTargets, setQuizTargets] = useState<WordMasterEntry[] | null>(null);
+  const learningMap = save.wordLearningStatus ?? {};
+  const learningCount = Object.values(learningMap).filter(
+    (s) => s === "learning"
+  ).length;
 
   const presets = save.deckPresets ?? [];
   const activePreset = presets.find((p) => p.id === save.activePresetId) ?? null;
@@ -156,6 +173,8 @@ export default function DeckPage() {
           {aceWord && (
             <WordCard
               word={aceWord}
+              displayMode={cardDisplayMode}
+              learningStatus={learningMap[aceWord.term]}
               isAce
               onClick={() => setDetailWord(aceWord)}
             />
@@ -513,11 +532,31 @@ export default function DeckPage() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMobileTwoCol((prev) => !prev)}
-            className="inline-flex items-center gap-1 border border-[#3A332A] bg-[#0B0A0E] px-2.5 py-1 font-mono text-[11px] text-[#E3B94E] sm:hidden"
-          >
+          <div className="flex flex-wrap items-center gap-2">
+            <WordCardDisplayToggle
+              value={cardDisplayMode}
+              onChange={setCardDisplayMode}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const targets = selectQuizTargets(save.ownedWords, learningMap, 5);
+                if (targets.length > 0) setQuizTargets(targets);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2.5 py-1 font-mono text-[11px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              <span>
+                {learningCount > 0
+                  ? `覚えるクイズ（${Math.min(5, learningCount)}）`
+                  : "意味クイズ"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTwoCol((prev) => !prev)}
+              className="inline-flex items-center gap-1 border border-[#3A332A] bg-[#0B0A0E] px-2.5 py-1 font-mono text-[11px] text-[#E3B94E] sm:hidden"
+            >
             {mobileTwoCol ? (
               <>
                 <Rows3 className="h-3.5 w-3.5" />
@@ -529,7 +568,8 @@ export default function DeckPage() {
                 <span>2列表示に切替</span>
               </>
             )}
-          </button>
+            </button>
+          </div>
         </div>
 
         <AttributeGuideBar />
@@ -558,6 +598,8 @@ export default function DeckPage() {
                 <div key={w.term} className="flex min-w-0 flex-col gap-1.5">
                   <WordCard
                     word={w}
+                    displayMode={cardDisplayMode}
+                    learningStatus={learningMap[w.term]}
                     inDeck={inPool}
                     isAce={isAce}
                     dimUnselected={!inPool}
@@ -634,6 +676,18 @@ export default function DeckPage() {
             </div>
           ) : null
         }
+      />
+
+      <WordQuizDialog
+        open={Boolean(quizTargets)}
+        onOpenChange={(open) => !open && setQuizTargets(null)}
+        title={
+          learningCount > 0
+            ? "覚えるリストの意味クイズ"
+            : "語彙の意味クイズ（5問チャレンジ）"
+        }
+        targets={quizTargets ?? []}
+        candidateTerms={Object.keys(save.ownedWords)}
       />
     </div>
   );

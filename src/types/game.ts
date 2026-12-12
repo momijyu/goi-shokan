@@ -326,10 +326,13 @@ export interface DeckPreset {
   updatedAt: string;
 }
 
+export type WordLearningStatus = "known" | "learning" | "mastered";
+
 export interface PlayerSaveData {
   guestName: string;
   ownedWords: Record<string, OwnedWord>;
   encounteredWords?: Record<string, EncounteredWordEntry>;
+  wordLearningStatus?: Record<string, WordLearningStatus>;
   deckPoolTerms: string[];
   aceTerm: string;
   deckPresets?: DeckPreset[];

@@ -2,7 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { AlertTriangle, ArrowDown, Check, Info, Pause, Play, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  BookOpen,
+  Check,
+  Info,
+  Lightbulb,
+  Pause,
+  Play,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { BoosterPackArt } from "@/components/BoosterPackArt";
 import { SummonPortalFlash } from "@/components/MiningRevealEffects";
 import { WordCard } from "@/components/WordCard";
@@ -14,10 +25,15 @@ import {
 } from "@/lib/shareUtils";
 import { playCardFlipSound } from "@/lib/soundFx";
 import {
+  lookupWordDefinitions,
+  type WordDefinitionLookupResult,
+} from "@/lib/wordDefinitions";
+import {
   ATTR_META,
   RANK_META,
   type Attribute,
   type Rank,
+  type WordLearningStatus,
 } from "@/types/game";
 
 export type TheaterPhase = "sealed" | "opening" | "summary";
@@ -100,12 +116,17 @@ interface PackOpeningTheaterProps {
   duplicateNotice: boolean;
   deckPoolTerms: string[];
   aceTerm: string | null;
+  wordLearningStatus?: Record<string, WordLearningStatus>;
   canDrawAgain: boolean;
   drawAgainLabel?: string;
   onTearOpen: () => void;
   onSkipToSummary: () => void;
   onClose: () => void;
   onTogglePool: (term: string) => void;
+  onSetWordLearningStatus?: (
+    term: string,
+    status: WordLearningStatus | null
+  ) => void;
   onInspectCard: (card: MinedCardResult) => void;
   onDrawAgain?: () => void;
 }
@@ -166,12 +187,14 @@ export function PackOpeningTheater({
   duplicateNotice,
   deckPoolTerms,
   aceTerm,
+  wordLearningStatus,
   canDrawAgain,
   drawAgainLabel,
   onTearOpen,
   onSkipToSummary,
   onClose,
   onTogglePool,
+  onSetWordLearningStatus,
   onInspectCard,
   onDrawAgain,
 }: PackOpeningTheaterProps) {
@@ -186,6 +209,10 @@ export function PackOpeningTheater({
   const [flipImpactSeq, setFlipImpactSeq] = useState(0);
   const [savedShareImg, setSavedShareImg] = useState(false);
   const [autoScrolling, setAutoScrolling] = useState(false);
+  const [stageDefLookup, setStageDefLookup] = useState<{
+    term: string;
+    result: WordDefinitionLookupResult;
+  } | null>(null);
 
   const theaterScrollRef = useRef<HTMLDivElement | null>(null);
   const autoScrollRafRef = useRef<number | null>(null);
@@ -306,8 +333,6 @@ export function PackOpeningTheater({
     return cancelAutoScrollTimers;
   }, [open, phase, result.packCards.length, startAutoScroll, cancelAutoScrollTimers]);
 
-  if (!open) return null;
-
   const RANK_SCORE: Record<Rank, number> = {
     UR: 6,
     SSR: 5,
@@ -324,10 +349,30 @@ export function PackOpeningTheater({
   const stageCards = isMultiPack
     ? summaryCards.slice(0, 10).reverse()
     : cards;
-  const topRank = getTopRank(cards);
-  const omen = getOmenTheme(topRank);
   const currentCard = stageCards[activeIndex] ?? stageCards[0];
   const currentFlipped = Boolean(flippedIndices[activeIndex]);
+  const activeLookupTerm =
+    open && phase === "opening" && currentFlipped && currentCard
+      ? currentCard.entry.term
+      : null;
+
+  useEffect(() => {
+    if (!activeLookupTerm) return;
+    let cancelled = false;
+    lookupWordDefinitions(activeLookupTerm).then((lookupRes) => {
+      if (!cancelled) {
+        setStageDefLookup({ term: activeLookupTerm, result: lookupRes });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLookupTerm]);
+
+  if (!open) return null;
+
+  const topRank = getTopRank(cards);
+  const omen = getOmenTheme(topRank);
 
   const triggerTearOpen = () => {
     if (tornRef.current) return;
@@ -1209,6 +1254,7 @@ export function PackOpeningTheater({
                             <WordCard
                               word={currentCard.entry}
                               plusLevel={0}
+                              learningStatus={wordLearningStatus?.[currentCard.entry.term]}
                               badgeText={getStatusBadge(currentCard)}
                               inDeck={deckPoolTerms.includes(currentCard.entry.term)}
                               isAce={aceTerm === currentCard.entry.term}
@@ -1240,13 +1286,104 @@ export function PackOpeningTheater({
                   </AnimatePresence>
                 </div>
 
-                <div className="min-h-[2.25rem] max-w-md text-center">
-                  {currentFlipped ? (
-                    <p className="font-mono text-[11px] text-[#8F8779]">
-                      カードをクリックで詳細確認
-                    </p>
-                  ) : (
-                    <p className="font-mono text-[11px] text-[#8F8779]">
+                <div className="w-full max-w-md">
+                  {currentFlipped ? (() => {
+                    const currentTerm = currentCard.entry.term;
+                    const currentStatus = wordLearningStatus?.[currentTerm];
+                    const isDefLoading = stageDefLookup?.term !== currentTerm;
+                    const stageDefs =
+                      stageDefLookup?.term === currentTerm
+                        ? stageDefLookup.result.defs
+                        : [];
+                    return (
+                      <div className="space-y-2 border border-[#3E3427] bg-[#141219]/95 px-3.5 py-2.5 text-left">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-[#A89262]">
+                            <BookOpen className="h-3 w-3" />
+                            <span>言葉の意味</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onInspectCard(currentCard)}
+                            className="cursor-pointer font-mono text-[10px] text-[#9E9585] underline hover:text-[#E3B94E]"
+                          >
+                            詳細・辞典を開く
+                          </button>
+                        </div>
+
+                        {isDefLoading ? (
+                          <p className="text-xs text-[#8F8779]">語釈を読み込み中…</p>
+                        ) : stageDefs.length > 0 ? (
+                          <ul className="space-y-1 text-xs leading-snug text-[#EFE7D6]">
+                            {stageDefs.slice(0, 2).map((d, i) => (
+                              <li key={i} className="line-clamp-2">
+                                <span className="mr-1 font-mono text-[10px] text-[#8A7348]">
+                                  {i + 1}.
+                                </span>
+                                {d}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-xs text-[#9E9585]">
+                            辞書語釈が見つかりませんでした（詳細からWeb辞典で確認できます）
+                          </p>
+                        )}
+
+                        {onSetWordLearningStatus && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
+                            {currentStatus === "mastered" ? (
+                              <span className="inline-flex items-center gap-1 border border-[#3C7D60] bg-[#142D22] px-2.5 py-1 font-mono text-[11px] font-bold text-[#7AC7A2]">
+                                <Sparkles className="h-3 w-3" />
+                                <span>★ 意味クイズ習得済み</span>
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onSetWordLearningStatus(
+                                      currentTerm,
+                                      currentStatus === "known" ? null : "known"
+                                    )
+                                  }
+                                  className={`cursor-pointer border px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                                    currentStatus === "known"
+                                      ? "border-[#5D8C78] bg-[#172A22] text-[#9DE2C1]"
+                                      : "border-[#3A332A] bg-[#0B0A0E] text-[#CFC8B8] hover:border-[#6B6254]"
+                                  }`}
+                                >
+                                  {currentStatus === "known" ? "✓ 知ってた" : "知ってた"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onSetWordLearningStatus(
+                                      currentTerm,
+                                      currentStatus === "learning" ? null : "learning"
+                                    )
+                                  }
+                                  className={`inline-flex cursor-pointer items-center gap-1 border px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                                    currentStatus === "learning"
+                                      ? "border-[#D4AF37] bg-[#2D230E] text-[#F4D06F]"
+                                      : "border-[#3A332A] bg-[#0B0A0E] text-[#CFC8B8] hover:border-[#D4AF37] hover:text-[#F4D06F]"
+                                  }`}
+                                >
+                                  <Lightbulb className="h-3 w-3" />
+                                  <span>
+                                    {currentStatus === "learning"
+                                      ? "✓ 覚えるリスト入り"
+                                      : "初めて知った！(覚える)"}
+                                  </span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })() : (
+                    <p className="text-center font-mono text-[11px] text-[#8F8779]">
                       カードをタップしても開けます
                     </p>
                   )}
@@ -1377,11 +1514,58 @@ export function PackOpeningTheater({
                       <WordCard
                         word={item.entry}
                         plusLevel={0}
+                        learningStatus={wordLearningStatus?.[item.entry.term]}
                         badgeText={getStatusBadge(item)}
                         inDeck={inPool}
                         isAce={aceTerm === item.entry.term}
                         onClick={() => onInspectCard(item)}
                       />
+                      {onSetWordLearningStatus && (() => {
+                        const status = wordLearningStatus?.[item.entry.term];
+                        if (status === "mastered") {
+                          return (
+                            <div className="flex items-center justify-center border border-[#3C7D60]/70 bg-[#142D22] py-0.5 font-mono text-[10px] font-bold text-[#7AC7A2]">
+                              ★ 習得済み
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSetWordLearningStatus(
+                                  item.entry.term,
+                                  status === "known" ? null : "known"
+                                )
+                              }
+                              className={`cursor-pointer border py-0.5 font-mono text-[10px] transition-colors ${
+                                status === "known"
+                                  ? "border-[#5D8C78] bg-[#172A22] font-bold text-[#9DE2C1]"
+                                  : "border-[#2A241E] bg-[#0B0A0E] text-[#8F8779] hover:text-[#EFE7D6]"
+                              }`}
+                            >
+                              {status === "known" ? "✓ 知ってた" : "知ってた"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSetWordLearningStatus(
+                                  item.entry.term,
+                                  status === "learning" ? null : "learning"
+                                )
+                              }
+                              className={`cursor-pointer border py-0.5 font-mono text-[10px] transition-colors ${
+                                status === "learning"
+                                  ? "border-[#D4AF37] bg-[#2D230E] font-bold text-[#F4D06F]"
+                                  : "border-[#2A241E] bg-[#0B0A0E] text-[#8F8779] hover:border-[#D4AF37] hover:text-[#F4D06F]"
+                              }`}
+                            >
+                              {status === "learning" ? "✓ 覚える" : "初見・覚える"}
+                            </button>
+                          </div>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => onTogglePool(item.entry.term)}

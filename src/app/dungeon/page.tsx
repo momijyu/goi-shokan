@@ -933,7 +933,7 @@ export default function DungeonPage() {
                 持ち込みエース（1枚）
               </p>
               <div className="mt-3 max-w-[200px]">
-                <WordCard word={aceWord} isAce />
+                <WordCard word={aceWord} isAce displayMode="battle" />
               </div>
               <p className="mt-3 text-xs leading-relaxed text-[#968E7E]">
                 迷宮のドロップ候補：マイ辞書{" "}
@@ -2441,6 +2441,7 @@ export default function DungeonPage() {
                     <WordCard
                       word={c}
                       plusLevel={c.plusLevel}
+                      displayMode="battle"
                       isTemporaryTrial={c.isTemporaryTrial}
                       onClick={() => {
                         setRun(chooseCardReward(run, c));
@@ -3260,6 +3261,7 @@ export default function DungeonPage() {
                     word={c}
                     effectiveCost={getEffectiveCardCost(run, c)}
                     plusLevel={c.plusLevel}
+                    displayMode="battle"
                     isTemporaryTrial={c.isTemporaryTrial}
                     onClick={() => setDetailWord(c)}
                   />
@@ -3280,6 +3282,7 @@ export default function DungeonPage() {
                       word={c}
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
+                      displayMode="battle"
                       isTemporaryTrial={c.isTemporaryTrial}
                       onClick={() => setDetailWord(c)}
                     />
@@ -3301,6 +3304,7 @@ export default function DungeonPage() {
                       word={c}
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
+                      displayMode="battle"
                       isTemporaryTrial={c.isTemporaryTrial}
                       badgeText="今ターン使用済"
                       onClick={() => setDetailWord(c)}
@@ -3312,6 +3316,7 @@ export default function DungeonPage() {
                       word={c}
                       effectiveCost={getEffectiveCardCost(run, c)}
                       plusLevel={c.plusLevel}
+                      displayMode="battle"
                       isTemporaryTrial={c.isTemporaryTrial}
                       onClick={() => setDetailWord(c)}
                     />

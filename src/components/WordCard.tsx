@@ -1,18 +1,59 @@
 "use client";
 
+import { useWordNetDefinition } from "@/lib/wordDefinitions";
 import {
   ATTR_META,
   getEffectiveStats,
   RANK_META,
   SKILL_META,
+  type WordLearningStatus,
   type WordMasterEntry,
 } from "@/types/game";
 import { Shield, Sword } from "lucide-react";
+
+export type WordCardDisplayMode = "meaning" | "battle";
+
+export function WordCardDisplayToggle({
+  value,
+  onChange,
+}: {
+  value: WordCardDisplayMode;
+  onChange: (next: WordCardDisplayMode) => void;
+}) {
+  return (
+    <div className="inline-flex border border-[#3A332A] bg-[#0B0A0E] p-0.5 font-mono text-[11px]">
+      <button
+        type="button"
+        onClick={() => onChange("meaning")}
+        className={`cursor-pointer px-2.5 py-1 transition-colors ${
+          value === "meaning"
+            ? "bg-[#261E0E] font-bold text-[#F4D06F]"
+            : "text-[#8E8678] hover:text-[#ECE6D8]"
+        }`}
+      >
+        意味表示
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange("battle")}
+        className={`cursor-pointer px-2.5 py-1 transition-colors ${
+          value === "battle"
+            ? "bg-[#291112] font-bold text-[#F07167]"
+            : "text-[#8E8678] hover:text-[#ECE6D8]"
+        }`}
+      >
+        効果表示
+      </button>
+    </div>
+  );
+}
 
 interface WordCardProps {
   word: WordMasterEntry;
   effectiveCost?: number;
   plusLevel?: number;
+  displayMode?: WordCardDisplayMode;
+  learningStatus?: WordLearningStatus;
   selected?: boolean;
   disabled?: boolean;
   isTemporaryTrial?: boolean;
@@ -31,6 +72,8 @@ export function WordCard({
   word,
   effectiveCost,
   plusLevel = 0,
+  displayMode = "meaning",
+  learningStatus,
   selected = false,
   disabled = false,
   isTemporaryTrial = false,
@@ -49,6 +92,10 @@ export function WordCard({
   const skillMeta = SKILL_META[word.skillType];
   const displayCost = effectiveCost ?? word.cost;
   const stats = getEffectiveStats(word, plusLevel);
+  const { def: wordDef, ready: wordDefReady } = useWordNetDefinition(
+    word.term,
+    displayMode === "meaning" && !compact && !mini
+  );
 
   const isHighTier = word.rank === "SSR" || word.rank === "UR";
   const hasCorners = word.rank === "SR" || isHighTier;
@@ -270,14 +317,35 @@ export function WordCard({
                 {skillMeta.shortTag}
               </span>
             </div>
-            <p className="line-clamp-3 text-[10.5px] leading-snug text-[#CFC8B8] break-words">
-              {word.skillDesc}
+            <p
+              className={`line-clamp-3 text-[10.5px] leading-snug break-words ${
+                displayMode === "meaning" && wordDef
+                  ? "text-[#EFE7D6]"
+                  : "text-[#CFC8B8]"
+              }`}
+            >
+              {displayMode === "meaning" ? (
+                wordDef ? (
+                  wordDef
+                ) : !wordDefReady ? (
+                  <span className="text-[#8E8678]">語釈を読み込み中…</span>
+                ) : (
+                  <>
+                    <span className="mr-1 font-mono text-[9.5px] text-[#8A7348]">
+                      [効果]
+                    </span>
+                    {word.skillDesc}
+                  </>
+                )
+              ) : (
+                word.skillDesc
+              )}
             </p>
           </div>
         )}
       </div>
 
-      {/* Footer: Attribute / Rarity pips (compact) + Bold ATK / DEF */}
+      {/* Footer: Attribute / Rarity pips (compact) + Learning Tag + ATK / DEF */}
       {mini ? (
         <div className="relative z-10 flex items-center justify-between gap-0.5 border-t border-white/10 pt-1 font-mono text-[9.5px] font-bold">
           <span className="inline-flex items-center gap-0.5 text-[#F07167]">
@@ -299,13 +367,34 @@ export function WordCard({
               {attrMeta.kanji}
             </span>
           ) : (
-            <span style={{ color: rankMeta.color }} className="font-mono text-[10px] font-bold">
-              {rankMeta.label}
-            </span>
+            <div className="flex min-w-0 items-center gap-1">
+              <span style={{ color: rankMeta.color }} className="font-mono text-[10px] font-bold">
+                {rankMeta.label}
+              </span>
+              {learningStatus === "mastered" && (
+                <span className="border border-[#3C7D60] bg-[#142D22] px-1 py-0.5 font-mono text-[9px] font-bold leading-none text-[#7AC7A2]">
+                  習得済
+                </span>
+              )}
+              {learningStatus === "learning" && (
+                <span className="border border-[#5A4722] bg-[#261E0E] px-1 py-0.5 font-mono text-[9px] font-bold leading-none text-[#F4D06F]">
+                  覚える
+                </span>
+              )}
+              {learningStatus === "known" && (
+                <span className="border border-[#3A332A] bg-[#18161E] px-1 py-0.5 font-mono text-[9px] leading-none text-[#A89F8E]">
+                  既知
+                </span>
+              )}
+            </div>
           )}
           <div
             className={`flex min-w-0 shrink-0 items-center font-mono font-bold ${
-              compact ? "gap-1 text-[10px]" : "gap-2.5 text-xs"
+              compact
+                ? "gap-1 text-[10px]"
+                : displayMode === "meaning"
+                  ? "gap-2 text-[11px] opacity-80"
+                  : "gap-2.5 text-xs"
             }`}
           >
             <span className="inline-flex items-center gap-0.5 text-[#F07167]">
