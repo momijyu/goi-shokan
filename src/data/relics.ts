@@ -398,7 +398,7 @@ export const RELIC_LIST: RelicDef[] = [
     name: "響きの聖杯",
     rankLabel: "見送り",
     category: "scaling",
-    description: "カード報酬を見送るたび、最大HP +10% ＆ 永続初期乗算 ×1.22。",
+    description: "カード報酬を見送るたび、最大HP +15（回復+15）＆ 永続初期乗算 ×1.22。",
     flavor: "選ばれなかった言葉たちの余韻が、器の中で澄んだ力へと凝縮する。",
   },
   {

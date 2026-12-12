@@ -1,4 +1,4 @@
-import type { Attribute, EnemyDef } from "@/types/game";
+import type { Attribute, EnemyDef, EnemyGimmickType } from "@/types/game";
 
 export interface StageDef {
   id: string;
@@ -277,6 +277,8 @@ export function generateEndlessEnemy(floor: number, baseHp: number, rng: () => n
     Math.floor(24 * Math.pow(1.075, endlessDepth))
   );
   const isBoss = endlessDepth % 3 === 0;
+  const bossGimmick: EnemyGimmickType =
+    endlessDepth % 6 === 3 ? "repeat_resist" : "combo_armor";
 
   return {
     id: `endless_${endlessDepth}_${spriteId}`,
@@ -287,12 +289,14 @@ export function generateEndlessEnemy(floor: number, baseHp: number, rng: () => n
     maxHp: hp,
     isBoss,
     gimmickType: isBoss
-      ? "combo_armor"
+      ? bossGimmick
       : endlessDepth % 3 === 1
         ? "heavy_dampen"
         : undefined,
     gimmickDesc: isBoss
-      ? "無間障壁：1ターン3枚目まで35%軽減。手数と乗算を重ねて貫け"
+      ? bossGimmick === "repeat_resist"
+        ? "同語耐性：同じ語彙で連続攻撃すると軽減（2連続45%減・3連続75%減）。別のカードを挟むと解除"
+        : "無間障壁：1ターン3枚目まで35%軽減。手数と乗算を重ねて貫け"
       : endlessDepth % 3 === 1
         ? "重圧耐性：コスト2以上の攻撃を40%軽減"
         : undefined,

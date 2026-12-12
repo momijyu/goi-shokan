@@ -125,7 +125,7 @@ export function TutorialDialog({
         <DialogHeader className="space-y-1 text-left">
           <DialogTitle className="font-serif text-lg font-extrabold text-[#F7F3EA] sm:text-xl">
             {step === 0
-              ? "言葉を集めて、迷宮へ挑もう"
+              ? "言葉の意味に出会い、迷宮へ挑もう"
               : "1タップで体験：基本コンボ"}
           </DialogTitle>
         </DialogHeader>
@@ -205,10 +205,10 @@ export function TutorialDialog({
                 </motion.div>
                 <div className="space-y-0.5">
                   <div className="font-serif text-[11px] font-bold text-[#B4E8CD]">
-                    札を獲得
+                    意味を見て仕分ける
                   </div>
                   <div className="font-mono text-[9px] text-[#9E9585]">
-                    20枚支給済み
+                    覚える／クイズで結晶
                   </div>
                 </div>
               </div>
@@ -236,14 +236,14 @@ export function TutorialDialog({
                     迷宮バトル
                   </div>
                   <div className="font-mono text-[9px] text-[#9E9585]">
-                    掛け算コンボ
+                    意味×スキルで攻略
                   </div>
                 </div>
               </div>
             </div>
 
             <p className="text-center text-xs leading-relaxed text-[#CFC8B8]">
-              1日1回の無料パックや自分の文章から語彙札を集めて、迷宮に挑もう。
+              毎日無料の語彙パックや文章採掘で言葉と「意味」に出会い、覚えた語彙や報酬の言葉で迷宮に挑もう。
             </p>
 
             <div className="flex flex-col gap-2 sm:flex-row">

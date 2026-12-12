@@ -171,6 +171,9 @@ export interface RunState {
   staircaseStep: 0 | 1 | 2 | 3;
   cardCostOverrides: Record<string, number>;
   mummifiedZeroIds: string[];
+  lastDamageTermInBattle?: string | null;
+  consecutiveSameTermAttackCount?: number;
+  offeredUnseenEntriesInRun?: { term: string; floor: number }[];
 
   // Enemy state
   enemy: EnemyDef;
@@ -510,11 +513,12 @@ function extractOpeningAceCard(
   return drawPile.splice(aceIdx, 1)[0];
 }
 
-function computeEnemyDefenseMult(
+export function computeEnemyDefenseMult(
   gimmickType: EnemyDef["gimmickType"],
   cardsPlayedThisTurn: number,
   cardCost: number,
-  ignoreReduction: boolean
+  ignoreReduction: boolean,
+  repeatAttackCount = 0
 ): number {
   let defenseMult = 1;
   if (gimmickType === "combo_armor") {
@@ -522,6 +526,13 @@ function computeEnemyDefenseMult(
   }
   if (gimmickType === "heavy_dampen" && cardCost >= 2) {
     defenseMult *= 0.6;
+  }
+  if (gimmickType === "repeat_resist") {
+    if (repeatAttackCount === 1) {
+      defenseMult *= 0.55;
+    } else if (repeatAttackCount >= 2) {
+      defenseMult *= 0.25;
+    }
   }
   if (ignoreReduction && defenseMult < 1) {
     defenseMult = 1;
@@ -676,6 +687,9 @@ export function startNewRun(
     staircaseStep: 0,
     cardCostOverrides: {},
     mummifiedZeroIds: [],
+    lastDamageTermInBattle: null,
+    consecutiveSameTermAttackCount: 0,
+    offeredUnseenEntriesInRun: [],
     enemy: firstEnemy,
     enemyHp: firstEnemy.maxHp,
     enemyShield: 0,
@@ -1735,11 +1749,16 @@ export function playCardFromHand(
       // Consume nextCardMult on first attack trigger
       state.nextCardMult = 1;
 
+      const priorRepeatCount =
+        state.lastDamageTermInBattle === card.term
+          ? state.consecutiveSameTermAttackCount ?? 0
+          : 0;
       const enemyDefenseMult = computeEnemyDefenseMult(
         state.enemy.gimmickType,
         state.cardsPlayedThisTurn,
         card.cost,
-        hasBlackSolo
+        hasBlackSolo,
+        priorRepeatCount
       );
 
       // Pierce or normal shield absorption
@@ -1816,11 +1835,16 @@ export function playCardFromHand(
             state.battleMult
           ));
           state.nextCardMult = 1;
+          const priorRepeatCount =
+            state.lastDamageTermInBattle === card.term
+              ? state.consecutiveSameTermAttackCount ?? 0
+              : 0;
           const burstDefenseMult = computeEnemyDefenseMult(
             state.enemy.gimmickType,
             state.cardsPlayedThisTurn,
             card.cost,
-            hasBlackSolo
+            hasBlackSolo,
+            priorRepeatCount
           );
           const rawBurst = outputValue * burstDefenseMult;
           const burstDmg = Number.isNaN(rawBurst)
@@ -2008,10 +2032,24 @@ export function playCardFromHand(
               : Infinity;
             const pctLabel = Math.round(card.skillPower * 100);
             if (state.lastCombatAction.role === "attack") {
-              applyDamageToEnemy(state, mimicOut, false);
-              totalDamageThisAction += mimicOut;
+              const priorRepeatCount =
+                state.lastDamageTermInBattle === card.term
+                  ? state.consecutiveSameTermAttackCount ?? 0
+                  : 0;
+              const mimicDefMult = computeEnemyDefenseMult(
+                state.enemy.gimmickType,
+                state.cardsPlayedThisTurn,
+                card.cost,
+                hasBlackSolo,
+                priorRepeatCount
+              );
+              const adjustedMimic = Number.isFinite(mimicOut * mimicDefMult)
+                ? Math.max(1, Math.floor(mimicOut * mimicDefMult))
+                : Infinity;
+              applyDamageToEnemy(state, adjustedMimic, false);
+              totalDamageThisAction += adjustedMimic;
               state.logs.unshift(
-                `模倣再現！直前攻撃の${pctLabel}%（${formatJapaneseNumber(mimicOut).text} DMG）！`
+                `模倣再現！直前攻撃の${pctLabel}%（${formatJapaneseNumber(adjustedMimic).text} DMG）！`
               );
             } else {
               state.playerShield += mimicOut;
@@ -2278,6 +2316,23 @@ export function playCardFromHand(
   state.rngStep = rngStep;
   state.lastOutput = lastBreakdown;
 
+  if (totalDamageThisAction > 0) {
+    if (state.lastDamageTermInBattle === card.term) {
+      state.consecutiveSameTermAttackCount =
+        (state.consecutiveSameTermAttackCount ?? 0) + 1;
+    } else {
+      state.lastDamageTermInBattle = card.term;
+      state.consecutiveSameTermAttackCount = 1;
+    }
+  } else if (
+    state.lastDamageTermInBattle &&
+    card.term !== state.lastDamageTermInBattle
+  ) {
+    // Playing any other card (shield/skill) clears consecutive same-term resistance
+    state.lastDamageTermInBattle = null;
+    state.consecutiveSameTermAttackCount = 0;
+  }
+
   if (totalDamageThisAction > state.maxDamageDealt) {
     state.maxDamageDealt = totalDamageThisAction;
   }
@@ -2368,6 +2423,44 @@ function handleEnemyDefeated(prev: RunState, save?: PlayerSaveData): RunState {
   };
 }
 
+function pickUnseenWordForReward(
+  state: RunState,
+  save: PlayerSaveData | undefined,
+  excludeTerms: Set<string>,
+  rng: () => number
+): WordMasterEntry | null {
+  const seenInRun = new Set(
+    (state.offeredUnseenEntriesInRun ?? []).map((e) => e.term)
+  );
+  const encountered = save?.encounteredWords ?? {};
+  const owned = save?.ownedWords ?? {};
+  const nonF = WORD_MASTER_LIST.filter(
+    (w) => w.rank !== "F" && !excludeTerms.has(w.term) && !seenInRun.has(w.term)
+  );
+  const neverSeen = nonF.filter((w) => !owned[w.term] && !encountered[w.term]);
+  if (neverSeen.length > 0) {
+    return neverSeen[Math.floor(rng() * neverSeen.length)];
+  }
+  const unowned = nonF.filter((w) => !owned[w.term]);
+  if (unowned.length > 0) {
+    return unowned[Math.floor(rng() * unowned.length)];
+  }
+  if (nonF.length > 0) {
+    return nonF[Math.floor(rng() * nonF.length)];
+  }
+  return null;
+}
+
+function appendOfferedUnseenEntry(
+  prev: { term: string; floor: number }[] | undefined,
+  term: string,
+  floor: number
+): { term: string; floor: number }[] {
+  const existing = prev ?? [];
+  if (existing.some((e) => e.term === term)) return existing;
+  return [...existing, { term, floor }];
+}
+
 function buildRandomCardRewards(
   state: RunState,
   save?: PlayerSaveData
@@ -2402,6 +2495,21 @@ function buildRandomCardRewards(
     if (choices.length >= 2) break;
     if (!used.has(cand.term)) addChoice(cand, choices.length);
   }
+
+  let nextUnseenEntries = state.offeredUnseenEntriesInRun;
+  if (state.enemy.isBoss) {
+    const unseenPick = pickUnseenWordForReward(state, save, used, rng);
+    if (unseenPick) {
+      used.add(unseenPick.term);
+      choices.push(toBattleCard(unseenPick, 0, `unseen_${state.floor}`, true));
+      nextUnseenEntries = appendOfferedUnseenEntry(
+        nextUnseenEntries,
+        unseenPick.term,
+        state.floor
+      );
+    }
+  }
+
   for (const cand of fullShuffled) {
     if (choices.length >= 3) break;
     if (!used.has(cand.term)) addChoice(cand, choices.length);
@@ -2410,6 +2518,7 @@ function buildRandomCardRewards(
   return {
     ...state,
     cardChoices: choices,
+    offeredUnseenEntriesInRun: nextUnseenEntries,
     rngStep,
   };
 }
@@ -2531,24 +2640,47 @@ export function buildCardRewardsFromSave(
     }
   }
 
-  // 3rd slot: chance for unowned SR/SSR trial card (higher chance deeper in dungeon)
-  const trialChance = state.floor >= 3 ? 0.35 : 0.2;
-  const unownedRare = WORD_MASTER_LIST.filter(
-    (w) => (w.rank === "SR" || w.rank === "SSR") && !save.ownedWords[w.term] && !used.has(w.term)
-  );
-  if (unownedRare.length > 0 && rng() < trialChance) {
-    const trial = unownedRare[Math.floor(rng() * unownedRare.length)];
-    choices.push(toBattleCard(trial, 0, `trial_${state.floor}`, true));
-  } else {
-    const extra = shuffledOwned.find((p) => !used.has(p.term));
-    if (extra) {
-      choices.push(toBattleCard(extra, 0, `pool_${state.floor}_3`, false));
+  // 3rd slot:
+  // On Boss floors, guarantee 1 never-before-seen trial word ("初めて出会う語彙").
+  // On normal floors, keep existing chance for an unowned SR/SSR trial card (preferring unseen).
+  let nextUnseenEntries = state.offeredUnseenEntriesInRun;
+  if (state.enemy.isBoss) {
+    const unseenPick = pickUnseenWordForReward(state, save, used, rng);
+    if (unseenPick) {
+      used.add(unseenPick.term);
+      choices.push(toBattleCard(unseenPick, 0, `unseen_${state.floor}`, true));
+      nextUnseenEntries = appendOfferedUnseenEntry(
+        nextUnseenEntries,
+        unseenPick.term,
+        state.floor
+      );
+    }
+  }
+
+  if (choices.length < 3) {
+    const trialChance = state.floor >= 3 ? 0.35 : 0.2;
+    const encounteredMap = save.encounteredWords ?? {};
+    const unownedRare = WORD_MASTER_LIST.filter(
+      (w) => (w.rank === "SR" || w.rank === "SSR") && !save.ownedWords[w.term] && !used.has(w.term)
+    );
+    const unseenRare = unownedRare.filter((w) => !encounteredMap[w.term]);
+    const rarePool = unseenRare.length > 0 ? unseenRare : unownedRare;
+    if (rarePool.length > 0 && rng() < trialChance) {
+      const trial = rarePool[Math.floor(rng() * rarePool.length)];
+      used.add(trial.term);
+      choices.push(toBattleCard(trial, 0, `trial_${state.floor}`, true));
+    } else {
+      const extra = shuffledOwned.find((p) => !used.has(p.term));
+      if (extra) {
+        choices.push(toBattleCard(extra, 0, `pool_${state.floor}_3`, false));
+      }
     }
   }
 
   return {
     ...state,
     cardChoices: choices,
+    offeredUnseenEntriesInRun: nextUnseenEntries,
     rngStep,
   };
 }
@@ -2853,7 +2985,7 @@ export function chooseCardReward(
       state.logs.unshift(`報酬を見送り、呼吸を整えて HP+${healed} 回復した。`);
     }
     if (state.relicIds.includes("singing_chalice")) {
-      const chaliceHp = Math.max(4, Math.floor(state.playerMaxHp * 0.1));
+      const chaliceHp = 15;
       state.playerMaxHp += chaliceHp;
       state.playerHp = Math.min(state.playerMaxHp, state.playerHp + chaliceHp);
       state.permanentMultBonus = Number((state.permanentMultBonus * 1.22).toFixed(4));
@@ -3227,6 +3359,45 @@ export function resolveLibraryEvent(
   return state;
 }
 
+/**
+ * Resolves an optional Meaning Quiz challenge inside the Silent Library event (#67).
+ * Correct answers upgrade a deck card (+1) and grant small HP recovery.
+ */
+export function resolveLibraryQuizBonus(
+  prev: RunState,
+  targetTerm: string,
+  won: boolean
+): RunState {
+  if (prev.phase !== "event_library" || prev.libraryActionsRemaining <= 0) {
+    return prev;
+  }
+  const state = { ...prev, deck: [...prev.deck], logs: [...prev.logs] };
+  if (won) {
+    const idx =
+      state.deck.findIndex((c) => c.term === targetTerm) !== -1
+        ? state.deck.findIndex((c) => c.term === targetTerm)
+        : state.deck.findIndex((c) => c.rank !== "F");
+    if (idx !== -1) {
+      const target = state.deck[idx];
+      state.deck[idx] = { ...target, plusLevel: target.plusLevel + 1 };
+      const healed = !state.relicIds.includes("black_pact_ascetic")
+        ? healPlayer(state, 6, false)
+        : 0;
+      state.logs.unshift(
+        `書庫の意味試練に正解！『${target.term}』が +1 強化された${healed > 0 ? `（HP+${healed}）` : ""}！`
+      );
+    }
+  } else {
+    state.logs.unshift(`書庫の意味試練：『${targetTerm}』の意味を取り違えた。`);
+  }
+
+  state.libraryActionsRemaining = Math.max(0, state.libraryActionsRemaining - 1);
+  if (state.libraryActionsRemaining <= 0) {
+    return proceedNextBattleFloor(state);
+  }
+  return state;
+}
+
 export function proceedNextBattleFloor(
   prev: RunState,
   enterEndless = false
@@ -3359,6 +3530,8 @@ export function proceedNextBattleFloor(
     staircaseStep: 0,
     cardCostOverrides: {},
     mummifiedZeroIds: [],
+    lastDamageTermInBattle: null,
+    consecutiveSameTermAttackCount: 0,
     enemy: nextEnemy,
     enemyHp: nextEnemy.maxHp,
     enemyShield: 0,

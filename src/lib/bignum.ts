@@ -135,3 +135,54 @@ export function getTodayJstDateKey(date: Date = new Date()): string {
   const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
   return jst.toISOString().slice(0, 10);
 }
+
+/** Formats finite non-negative integers with 3-digit comma separators. */
+export function formatIntegerWithCommas(raw: number): string {
+  if (Number.isNaN(raw)) return "0";
+  if (!Number.isFinite(raw)) return raw > 0 ? "Inf" : "0";
+  return Math.max(0, Math.floor(raw)).toLocaleString("ja-JP");
+}
+
+/**
+ * Formats defense-comparison numbers (player HP, shield, incoming enemy attack,
+ * and unblocked damage forecast) in one matching exact comma-separated unit up to 1e12.
+ */
+export function formatDefenseMetricNumber(raw: number): string {
+  if (Number.isNaN(raw)) return "0";
+  if (!Number.isFinite(raw)) return raw > 0 ? "Inf" : "0";
+  if (raw >= 1e12) {
+    return raw.toExponential(2).replace("+", "");
+  }
+  return Math.max(0, Math.floor(raw)).toLocaleString("ja-JP");
+}
+
+/** Formats `part / total` as a concise percentage string (0%〜100%, <1% for tiny positives). */
+export function formatPercentOfRemaining(part: number, total: number): string {
+  if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0 || part <= 0) {
+    return "0%";
+  }
+  const pct = Math.min(100, (part / total) * 100);
+  if (pct >= 100) return "100%";
+  if (pct >= 10) return `${Math.round(pct)}%`;
+  if (pct >= 1) return `${pct.toFixed(1)}%`;
+  return "<1%";
+}
+
+/**
+ * Formats combat decision numbers consistently across enemy HP, damage previews,
+ * and multiplier HUD: once a battle crosses 1e72, switches all large numbers (>=1e4)
+ * to scientific notation so players can compare orders of magnitude directly.
+ */
+export function formatCombatAlignedNumber(
+  raw: number,
+  preferScientific: boolean
+): string {
+  if (
+    preferScientific &&
+    Number.isFinite(raw) &&
+    raw >= 10_000
+  ) {
+    return raw.toExponential(2).replace("+", "");
+  }
+  return formatJapaneseNumber(raw).text;
+}

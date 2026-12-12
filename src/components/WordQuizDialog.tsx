@@ -53,12 +53,14 @@ export function selectQuizTargets(
 interface MeaningQuizRunnerProps {
   targets: WordMasterEntry[];
   candidateTerms?: string[];
+  onAnswerResult?: (term: string, isCorrect: boolean) => void;
   onClose: () => void;
 }
 
 export function MeaningQuizRunner({
   targets,
   candidateTerms = [],
+  onAnswerResult,
   onClose,
 }: MeaningQuizRunnerProps) {
   const { save, setSave } = useSaveData();
@@ -173,7 +175,9 @@ export function MeaningQuizRunner({
     if (isAnswered || !question) return;
     setSelectedChoiceIdx(idx);
     const chosen = question.choices[idx];
-    if (chosen?.isCorrect) {
+    const isCorrect = Boolean(chosen?.isCorrect);
+    onAnswerResult?.(currentTarget.term, isCorrect);
+    if (isCorrect) {
       setCorrectCount((c) => c + 1);
       const { next, rewardPoints } = completeWordQuizInSave(
         save,
@@ -330,6 +334,7 @@ interface WordQuizDialogProps {
   title?: string;
   targets: WordMasterEntry[];
   candidateTerms?: string[];
+  onAnswerResult?: (term: string, isCorrect: boolean) => void;
 }
 
 export function WordQuizDialog({
@@ -338,6 +343,7 @@ export function WordQuizDialog({
   title = "語彙の意味クイズ",
   targets,
   candidateTerms,
+  onAnswerResult,
 }: WordQuizDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -352,6 +358,7 @@ export function WordQuizDialog({
             key={targets.map((t) => t.term).join("|")}
             targets={targets}
             candidateTerms={candidateTerms}
+            onAnswerResult={onAnswerResult}
             onClose={() => onOpenChange(false)}
           />
         )}

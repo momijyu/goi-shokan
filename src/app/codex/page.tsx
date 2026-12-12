@@ -58,6 +58,7 @@ export default function CodexPage() {
     attr: "all",
     rank: "all",
     skill: "all",
+    learning: "all",
     sort: "rank_desc",
   });
   const [encounteredFilter, setEncounteredFilter] = useState<WordFilterState>({
@@ -65,6 +66,7 @@ export default function CodexPage() {
     attr: "all",
     rank: "all",
     skill: "all",
+    learning: "all",
     sort: "plus_desc",
   });
 
@@ -74,19 +76,23 @@ export default function CodexPage() {
     (w) => !save.ownedWords[w.term]
   );
   const deckPoolSet = new Set(save.deckPoolTerms);
+  const learningMap = save.wordLearningStatus ?? {};
   const filteredAlbum = filterAndSortWords(
     ownedList,
     albumFilter,
     deckPoolSet,
-    save.aceTerm
+    save.aceTerm,
+    learningMap
   );
   const filteredEncountered = filterAndSortWords(
     unownedEncounteredList,
-    encounteredFilter
+    encounteredFilter,
+    undefined,
+    undefined,
+    learningMap
   );
 
   const vocabLoading = activeTab === "vocab" && !vocabLoadDone;
-  const learningMap = save.wordLearningStatus ?? {};
   const learningCount = Object.values(learningMap).filter(
     (s) => s === "learning"
   ).length;
@@ -316,8 +322,16 @@ export default function CodexPage() {
             const collectedCount = entries.filter((e) =>
               Boolean(save.ownedWords[e.term])
             ).length;
+            const masteredInPack = entries.filter(
+              (e) => learningMap[e.term] === "mastered"
+            ).length;
+            const learningInPack = entries.filter(
+              (e) => learningMap[e.term] === "learning"
+            ).length;
             const pct =
               totalCount > 0 ? Math.round((collectedCount / totalCount) * 100) : 0;
+            const masteredPct =
+              totalCount > 0 ? Math.round((masteredInPack / totalCount) * 100) : 0;
 
             const filteredEntries = entries.filter((e) => {
               const isOwned = Boolean(save.ownedWords[e.term]);
@@ -353,10 +367,18 @@ export default function CodexPage() {
                     <p className="text-xs text-[#A89F8E]">{vp.description}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="font-mono text-xs font-bold text-[#7AC7A2]">
-                      {vocabLoading && entries.length === 0
-                        ? `読込中... / ${totalCount}`
-                        : `達成 ${collectedCount} / ${totalCount}（${pct}%）`}
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold">
+                      <span className="text-[#7AC7A2]">
+                        {vocabLoading && entries.length === 0
+                          ? `読込中... / ${totalCount}`
+                          : `発見 ${collectedCount} / ${totalCount}（${pct}%）`}
+                      </span>
+                      {entries.length > 0 && (
+                        <span className="border border-[#5A4722] bg-[#1E170A] px-1.5 py-0.5 text-[10.5px] text-[#F4D06F]">
+                          ★ 習得 {masteredInPack}語
+                          {learningInPack > 0 ? ` / 覚える ${learningInPack}` : ""}
+                        </span>
+                      )}
                     </div>
                     <Link
                       href={`/?mode=packs&pack=${vp.id}`}
@@ -368,11 +390,17 @@ export default function CodexPage() {
                   </div>
                 </div>
 
-                <div className="h-1.5 w-full bg-[#0B0A0E]">
+                <div className="relative h-1.5 w-full bg-[#0B0A0E]">
                   <div
                     style={{ width: `${pct}%` }}
-                    className="h-full bg-[#7AC7A2]"
+                    className="h-full bg-[#7AC7A2]/60"
                   />
+                  {masteredPct > 0 && (
+                    <div
+                      style={{ width: `${masteredPct}%` }}
+                      className="absolute top-0 left-0 h-full bg-[#F4D06F]"
+                    />
+                  )}
                 </div>
 
                 {vocabLoading && entries.length === 0 ? (
@@ -459,7 +487,11 @@ export default function CodexPage() {
         {/* My Album with Sort & Skill Filter */}
         <TabsContent value="album" className="space-y-4">
           <AttributeGuideBar />
-          <WordFilterBar value={albumFilter} onChange={setAlbumFilter} />
+          <WordFilterBar
+            value={albumFilter}
+            onChange={setAlbumFilter}
+            showLearningFilter
+          />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-5">
             {filteredAlbum.map((w) => (
               <WordCard
@@ -512,6 +544,7 @@ export default function CodexPage() {
               <WordFilterBar
                 value={encounteredFilter}
                 onChange={setEncounteredFilter}
+                showLearningFilter
                 plusDescLabel="遭遇回数が多い順"
               />
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-5">

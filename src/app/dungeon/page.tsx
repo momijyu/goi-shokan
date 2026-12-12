@@ -17,7 +17,9 @@ import {
   FileText,
   Flame,
   Heart,
+  HelpCircle,
   Layers,
+  Lightbulb,
   Loader2,
   PackageOpen,
   RotateCcw,
@@ -39,6 +41,7 @@ import {
 } from "@/components/BattleStageEffects";
 import { WordCard } from "@/components/WordCard";
 import { WordDetailDialog } from "@/components/WordDetailDialog";
+import { WordQuizDialog } from "@/components/WordQuizDialog";
 import {
   Dialog,
   DialogContent,
@@ -55,7 +58,14 @@ import { SPECIAL_STAGES, STAGES } from "@/data/enemies";
 import { getPilotRewardMeaning } from "@/data/pilotRewardMeanings";
 import { getWordMaster } from "@/data/words";
 import { analyzeTextForPack, MINING_SAMPLE_TEXTS } from "@/lib/analyzer";
-import { formatJapaneseNumber, getTodayJstDateKey } from "@/lib/bignum";
+import {
+  formatCombatAlignedNumber,
+  formatDefenseMetricNumber,
+  formatIntegerWithCommas,
+  formatJapaneseNumber,
+  formatPercentOfRemaining,
+  getTodayJstDateKey,
+} from "@/lib/bignum";
 import {
   chooseCardReward,
   chooseRelicReward,
@@ -73,6 +83,7 @@ import {
   RANDOM_STYLE_META,
   resolveCovenantEvent,
   resolveLibraryEvent,
+  resolveLibraryQuizBonus,
   startNewRun,
   type RandomDeckStyle,
   type RunState,
@@ -95,6 +106,7 @@ import {
   recordRunResultInSave,
   saveActiveRunState,
   setFastDungeonModeInSave,
+  setWordLearningStatusInSave,
 } from "@/lib/storage";
 import { useWordNetDefinition } from "@/lib/wordDefinitions";
 import {
@@ -198,15 +210,24 @@ function buildDungeonRouteNodes(run: RunState): RouteNodeItem[] {
   return nodes;
 }
 
+function isScientificCombatScale(run: RunState): boolean {
+  return (
+    run.enemy.maxHp >= 1e72 ||
+    run.maxDamageDealt >= 1e72 ||
+    run.battleMult >= 1e72
+  );
+}
+
 function formatAttackPreviewLabel(
   hpDamage: number,
   rawDamage: number,
   hpPercent: number,
-  retriggers: number
+  retriggers: number,
+  useSciScale: boolean
 ): string {
   const multi = retriggers > 1 ? `${retriggers}連 ` : "";
   if (hpDamage <= 0 && rawDamage > 0) {
-    return `${multi}盾削 ${formatJapaneseNumber(rawDamage).text}`;
+    return `${multi}盾削 ${formatCombatAlignedNumber(rawDamage, useSciScale)}`;
   }
   const pctText =
     hpPercent >= 100
@@ -218,7 +239,7 @@ function formatAttackPreviewLabel(
           : hpDamage > 0
             ? "<1%"
             : "0%";
-  return `${multi}HP -${formatJapaneseNumber(hpDamage).text} (${pctText})`;
+  return `${multi}HP -${formatCombatAlignedNumber(hpDamage, useSciScale)} (${pctText})`;
 }
 
 function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
@@ -239,6 +260,47 @@ function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
         ) : (
           <span className="text-[#787166]">（辞書で詳細確認）</span>
         )}
+      </p>
+    </div>
+  );
+}
+
+function RunUnseenDiscoveryPanel({
+  entries,
+  onInspectTerm,
+}: {
+  entries: { term: string; floor: number }[];
+  onInspectTerm: (term: string) => void;
+}) {
+  if (entries.length === 0) return null;
+  const byFloor10 = entries.filter((e) => e.floor <= 10).length;
+  return (
+    <div className="space-y-2 border border-[#3E3427] bg-[#0E0D13] p-3 text-left">
+      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+        <span className="font-bold text-[#F4D06F]">
+          このランで出会った初見語彙（ボス枠）
+        </span>
+        <span className="text-[#A89F8E]">
+          10階まで {byFloor10}語 ／ 累計 {entries.length}語
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {entries.map((e) => (
+          <button
+            key={`${e.floor}_${e.term}`}
+            type="button"
+            onClick={() => onInspectTerm(e.term)}
+            className="cursor-pointer border border-[#5A4722] bg-[#19140B] px-2 py-0.5 font-serif text-xs font-bold text-[#EFE7D6] transition-colors hover:border-[#D4AF37] hover:text-[#F4D06F]"
+          >
+            {e.term}
+            <span className="ml-1 font-mono text-[9.5px] text-[#8E8678]">
+              ({e.floor}F)
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="text-[10px] text-[#8E8678]">
+        ※ 取らずに見送った語彙も図鑑の「迷宮遭遇」に記録されています（タップで意味を確認）
       </p>
     </div>
   );
@@ -317,12 +379,13 @@ function getTransitionBannerText(run: RunState): string {
 }
 
 function renderRunMultiplierRows(run: RunState) {
+  const useSciScale = isScientificCombatScale(run);
   return (
     <div className="space-y-2 font-mono text-xs">
       <div className="flex justify-between">
         <span className="text-[#968E7E]">基礎加算</span>
         <span className="text-[#ECE6D8]">
-          +{formatJapaneseNumber(run.battleFlatAdd).text}
+          +{formatCombatAlignedNumber(run.battleFlatAdd, useSciScale)}
         </span>
       </div>
       <div className="flex items-center justify-between">
@@ -338,7 +401,7 @@ function renderRunMultiplierRows(run: RunState) {
               : "text-[#E3B94E]"
           }`}
         >
-          ×{formatJapaneseNumber(run.battleMult).text}
+          ×{formatCombatAlignedNumber(run.battleMult, useSciScale)}
         </motion.span>
       </div>
       <div className="flex justify-between">
@@ -349,7 +412,7 @@ function renderRunMultiplierRows(run: RunState) {
         <div className="flex justify-between">
           <span className="text-[#968E7E]">永続基礎倍率</span>
           <span className="font-bold text-[#E88A38]">
-            ×{formatJapaneseNumber(run.permanentBaseMult).text}
+            ×{formatCombatAlignedNumber(run.permanentBaseMult, useSciScale)}
           </span>
         </div>
       )}
@@ -364,14 +427,14 @@ function renderRunMultiplierRows(run: RunState) {
       <div className="flex justify-between">
         <span className="text-[#968E7E]">永続基礎値</span>
         <span className="font-bold text-[#9BD1B5]">
-          +{formatJapaneseNumber(run.permanentFlatAdd).text}
+          +{formatCombatAlignedNumber(run.permanentFlatAdd, useSciScale)}
         </span>
       </div>
       {run.tengenPermanentMult > 1 && (
         <div className="flex justify-between">
           <span className="text-[#968E7E]">天元永続倍率</span>
           <span className="font-bold text-[#F4D06F]">
-            ×{formatJapaneseNumber(run.tengenPermanentMult).text}
+            ×{formatCombatAlignedNumber(run.tengenPermanentMult, useSciScale)}
           </span>
         </div>
       )}
@@ -379,7 +442,7 @@ function renderRunMultiplierRows(run: RunState) {
         <div className="flex justify-between">
           <span className="text-[#968E7E]">永続昇格倍率</span>
           <span className="font-bold text-[#69A3D9]">
-            ×{formatJapaneseNumber(run.permanentMultBonus).text}
+            ×{formatCombatAlignedNumber(run.permanentMultBonus, useSciScale)}
           </span>
         </div>
       )}
@@ -390,7 +453,7 @@ function renderRunMultiplierRows(run: RunState) {
       <div className="flex justify-between border-t border-[#2A241E] pt-2">
         <span className="text-[#968E7E]">ラン最大出力</span>
         <span className="font-bold text-[#E3B94E]">
-          {formatJapaneseNumber(run.maxDamageDealt).text}
+          {formatCombatAlignedNumber(run.maxDamageDealt, useSciScale)}
         </span>
       </div>
     </div>
@@ -449,6 +512,12 @@ export default function DungeonPage() {
   const [combatFx, setCombatFx] = useState<CombatVisualEffect | null>(null);
   const [pendingVictoryRun, setPendingVictoryRun] = useState<RunState | null>(null);
   const [firstBattleCoachDismissed, setFirstBattleCoachDismissed] = useState(false);
+  const [libraryQuizTargets, setLibraryQuizTargets] = useState<WordMasterEntry[] | null>(
+    null
+  );
+  const libraryQuizOutcomeRef = useRef<{ term: string; isCorrect: boolean } | null>(
+    null
+  );
   const isFastMode = Boolean(save.fastDungeonMode);
   const fxCounterRef = useRef(0);
   const enemyMotionCounterRef = useRef(0);
@@ -1265,7 +1334,21 @@ export default function DungeonPage() {
   const selectedCard = run.hand.find((c) => c.instanceId === selectedCardId) ?? null;
   const intent = getEnemyCurrentIntent(run);
   const lastFmt = run.lastOutput ? formatJapaneseNumber(run.lastOutput.finalOutput) : null;
+  const useSciScale = isScientificCombatScale(run);
+  const isIncomingAttack =
+    intent.type === "attack" || intent.type === "heavy_attack";
+  const intentLabelText = isIncomingAttack
+    ? intent.label.replace(
+        /\d[\d,.]*/,
+        formatDefenseMetricNumber(intent.value)
+      )
+    : intent.label;
+  const shieldShortfall = isIncomingAttack
+    ? Math.max(0, intent.value - run.playerShield)
+    : 0;
+  const isLethalIncoming = isIncomingAttack && shieldShortfall >= run.playerHp;
   const enemyHpPct = Math.max(0, Math.min(100, (run.enemyHp / run.enemy.maxHp) * 100));
+  const enemyHpPctLabel = formatPercentOfRemaining(run.enemyHp, run.enemy.maxHp);
   const playerHpPct = Math.max(0, Math.min(100, (run.playerHp / run.playerMaxHp) * 100));
   const hasOverclock = run.relicIds.includes("overclock");
   const isChokerCapped =
@@ -1351,14 +1434,45 @@ export default function DungeonPage() {
               選択中の語彙詳細
             </span>
             {selectedCard && (
-              <button
-                type="button"
-                onClick={() => setDetailWord(selectedCard)}
-                className="inline-flex items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
-              >
-                <BookOpen className="h-3 w-3" />
-                <span>意味・詳細</span>
-              </button>
+              <div className="flex items-center gap-1">
+                {save.wordLearningStatus?.[selectedCard.term] !== "mastered" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSave(
+                        setWordLearningStatusInSave(
+                          save,
+                          selectedCard.term,
+                          save.wordLearningStatus?.[selectedCard.term] === "learning"
+                            ? null
+                            : "learning"
+                        )
+                      )
+                    }
+                    title="覚えるリストに追加・解除"
+                    className={`inline-flex cursor-pointer items-center gap-0.5 border px-1.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                      save.wordLearningStatus?.[selectedCard.term] === "learning"
+                        ? "border-[#D4AF37] bg-[#2D230E] text-[#F4D06F]"
+                        : "border-[#3A332A] bg-[#0B0A0E] text-[#A89F8E] hover:border-[#D4AF37] hover:text-[#F4D06F]"
+                    }`}
+                  >
+                    <Lightbulb className="h-2.5 w-2.5" />
+                    <span>
+                      {save.wordLearningStatus?.[selectedCard.term] === "learning"
+                        ? "覚える中"
+                        : "覚える"}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailWord(selectedCard)}
+                  className="inline-flex items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
+                >
+                  <BookOpen className="h-3 w-3" />
+                  <span>意味・詳細</span>
+                </button>
+              </div>
             )}
           </div>
           {selectedCard ? (
@@ -1379,6 +1493,17 @@ export default function DungeonPage() {
               <p className="border-t border-[#2A241E] pt-1.5 text-[11px] leading-relaxed text-[#DCD4C2]">
                 スキル：{selectedCard.skillDesc}
               </p>
+              {run.enemy.gimmickType === "repeat_resist" &&
+                run.lastDamageTermInBattle === selectedCard.term &&
+                (run.consecutiveSameTermAttackCount ?? 0) >= 1 && (() => {
+                  const streak = run.consecutiveSameTermAttackCount ?? 0;
+                  return (
+                    <p className="border border-[#9A4236] bg-[#261210] px-2 py-1 font-mono text-[10px] font-bold text-[#FFABA0]">
+                      連続同語耐性：{streak + 1}連続目（
+                      {streak === 1 ? "45%軽減" : "75%軽減"}・別の札で解除）
+                    </p>
+                  );
+                })()}
               {(() => {
                 const preview = getDynamicSkillPreview(run, selectedCard);
                 return preview ? (
@@ -1685,9 +1810,24 @@ export default function DungeonPage() {
                 </AnimatePresence>
                 <CardInvocationBanner effect={activeCombatFx} compact />
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="inline-flex items-center gap-1 border border-[#5C3530] bg-[#241212] px-1.5 py-0.5 font-mono text-[10px] text-[#E05A47]">
+                  <div className="inline-flex flex-wrap items-center gap-1 border border-[#5C3530] bg-[#241212] px-1.5 py-0.5 font-mono text-[10px] text-[#E05A47]">
                     <AlertOctagon className="h-3 w-3 shrink-0" />
-                    <span>次：{intent.label}</span>
+                    <span>次：{intentLabelText}</span>
+                    {isIncomingAttack && (
+                      <span
+                        className={
+                          isLethalIncoming
+                            ? "font-bold text-[#FF6B6B]"
+                            : shieldShortfall > 0
+                              ? "font-bold text-[#F4D06F]"
+                              : "font-bold text-[#7AC7A2]"
+                        }
+                      >
+                        {shieldShortfall > 0
+                          ? `（被ダメージ予測：${formatDefenseMetricNumber(shieldShortfall)}${isLethalIncoming ? "（致死）" : ""}）`
+                          : "（被ダメージ予測：0・防ぎ切れる）"}
+                      </span>
+                    )}
                   </div>
                   <span
                     style={{ color: ATTR_META[run.enemy.attribute].color }}
@@ -1713,15 +1853,16 @@ export default function DungeonPage() {
                     <h2 className="truncate font-serif text-base font-extrabold text-[#F2ECE0]">
                       {run.enemy.name}
                     </h2>
-                    <div className="flex items-center justify-between font-mono text-[11px]">
-                      <span className="text-[#E05A47]">
-                        HP {formatJapaneseNumber(run.enemyHp).text} /{" "}
-                        {formatJapaneseNumber(run.enemy.maxHp).text}
+                    <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                      <span className="truncate text-[#E05A47]">
+                        HP {formatCombatAlignedNumber(run.enemyHp, useSciScale)} /{" "}
+                        {formatCombatAlignedNumber(run.enemy.maxHp, useSciScale)}{" "}
+                        <span className="text-[10px] opacity-90">({enemyHpPctLabel})</span>
                       </span>
                       {run.enemyShield > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-[#5B9BD5]">
+                        <span className="inline-flex shrink-0 items-center gap-0.5 text-[#5B9BD5]">
                           <Shield className="h-3 w-3" />
-                          {formatJapaneseNumber(run.enemyShield).text}
+                          {formatCombatAlignedNumber(run.enemyShield, useSciScale)}
                         </span>
                       )}
                     </div>
@@ -1767,7 +1908,7 @@ export default function DungeonPage() {
                             ? `盾 +${lastFmt.text}`
                             : run.lastOutput.role === "attack" || run.lastOutput.didDamage
                               ? `${lastFmt.text} DMG`
-                              : `倍率 ×${formatJapaneseNumber(run.battleMult).text}`}
+                              : `倍率 ×${formatCombatAlignedNumber(run.battleMult, useSciScale)}`}
                         </span>
                       </motion.div>
                     ) : (
@@ -1811,9 +1952,24 @@ export default function DungeonPage() {
                 </AnimatePresence>
                 <CardInvocationBanner effect={activeCombatFx} />
                 {/* Enemy Next Intent */}
-                <div className="mb-2 flex items-center gap-2 border border-[#5C3530] bg-[#241212] px-3 py-1 font-mono text-xs text-[#E05A47]">
+                <div className="mb-2 flex flex-wrap items-center justify-center gap-1.5 border border-[#5C3530] bg-[#241212] px-3 py-1 font-mono text-xs text-[#E05A47]">
                   <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
-                  <span>次ターン予告：{intent.label}</span>
+                  <span>次ターン予告：{intentLabelText}</span>
+                  {isIncomingAttack && (
+                    <span
+                      className={
+                        isLethalIncoming
+                          ? "font-bold text-[#FF6B6B]"
+                          : shieldShortfall > 0
+                            ? "font-bold text-[#F4D06F]"
+                            : "font-bold text-[#7AC7A2]"
+                      }
+                    >
+                      {shieldShortfall > 0
+                        ? `（被ダメージ予測：${formatDefenseMetricNumber(shieldShortfall)}${isLethalIncoming ? "（致死）" : ""}）`
+                        : "（被ダメージ予測：0・防ぎ切れる）"}
+                    </span>
+                  )}
                 </div>
 
                 {/* Pixel Sprite */}
@@ -1846,15 +2002,16 @@ export default function DungeonPage() {
 
                 {/* Enemy HP & Shield */}
                 <div className="mt-2 w-full max-w-xs space-y-1">
-                  <div className="flex items-center justify-between font-mono text-xs">
+                  <div className="flex items-center justify-between gap-2 font-mono text-xs">
                     <span className="text-[#E05A47]">
-                      HP {formatJapaneseNumber(run.enemyHp).text} /{" "}
-                      {formatJapaneseNumber(run.enemy.maxHp).text}
+                      HP {formatCombatAlignedNumber(run.enemyHp, useSciScale)} /{" "}
+                      {formatCombatAlignedNumber(run.enemy.maxHp, useSciScale)}{" "}
+                      <span className="text-[11px] opacity-90">({enemyHpPctLabel})</span>
                     </span>
                     {run.enemyShield > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[#5B9BD5]">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[#5B9BD5]">
                         <Shield className="h-3 w-3" />
-                        {formatJapaneseNumber(run.enemyShield).text}
+                        {formatCombatAlignedNumber(run.enemyShield, useSciScale)}
                       </span>
                     )}
                   </div>
@@ -1883,7 +2040,7 @@ export default function DungeonPage() {
                             ? "ぼうぎょ"
                             : "スキル"}
                         ）： 基礎{run.lastOutput.baseOutput} × 倍率
-                        {formatJapaneseNumber(run.lastOutput.multiplier).text}
+                        {formatCombatAlignedNumber(run.lastOutput.multiplier, useSciScale)}
                         {run.lastOutput.retriggers > 1
                           ? ` ／ ${run.lastOutput.retriggers}連発動`
                           : ""}
@@ -1910,8 +2067,9 @@ export default function DungeonPage() {
                     <Heart className="h-3 w-3 text-[#C93A2B]" />
                     体力
                   </span>
-                  <span className="font-bold text-[#ECE6D8]">
-                    {run.playerHp} / {run.playerMaxHp}
+                  <span className="block break-all text-[11px] font-bold leading-tight text-[#ECE6D8] tabular-nums sm:text-xs">
+                    {formatDefenseMetricNumber(run.playerHp)} /{" "}
+                    {formatDefenseMetricNumber(run.playerMaxHp)}
                   </span>
                   <div className="mt-1 h-1.5 w-full bg-[#0B0A0E]">
                     <div
@@ -1927,8 +2085,23 @@ export default function DungeonPage() {
                     シールド
                   </span>
                   <div className="text-sm font-bold text-[#5B9BD5] lg:text-base">
-                    {formatJapaneseNumber(run.playerShield).text}
+                    {formatDefenseMetricNumber(run.playerShield)}
                   </div>
+                  {isIncomingAttack && (
+                    <div
+                      className={`mt-0.5 font-mono text-[9.5px] font-bold leading-none ${
+                        isLethalIncoming
+                          ? "text-[#FF6B6B]"
+                          : shieldShortfall > 0
+                            ? "text-[#F08A7E]"
+                            : "text-[#7AC7A2]"
+                      }`}
+                    >
+                      {shieldShortfall > 0
+                        ? `被ダメ${formatDefenseMetricNumber(shieldShortfall)}${isLethalIncoming ? "(致死)" : ""}`
+                        : "被ダメ0"}
+                    </div>
+                  )}
                 </div>
 
                 <div className="text-right">
@@ -2083,10 +2256,46 @@ export default function DungeonPage() {
                             [{selAttr.label}]
                           </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1 font-mono text-[10px]">
+                          {run.enemy.gimmickType === "repeat_resist" &&
+                            run.lastDamageTermInBattle === selectedCard.term &&
+                            (run.consecutiveSameTermAttackCount ?? 0) >= 1 && (
+                              <span className="border border-[#9A4236] bg-[#261210] px-1 py-0.5 text-[9px] font-bold text-[#FFABA0]">
+                                連続耐性-
+                                {(run.consecutiveSameTermAttackCount ?? 0) === 1
+                                  ? "45%"
+                                  : "75%"}
+                              </span>
+                            )}
                           <span className="text-[#ECE6D8]">{selCost}コス</span>
                           <span className="text-[#F07167]">攻{selStats.atk}</span>
                           <span className="text-[#69A3D9]">防{selStats.def}</span>
+                          {save.wordLearningStatus?.[selectedCard.term] !== "mastered" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSave(
+                                  setWordLearningStatusInSave(
+                                    save,
+                                    selectedCard.term,
+                                    save.wordLearningStatus?.[selectedCard.term] ===
+                                      "learning"
+                                      ? null
+                                      : "learning"
+                                  )
+                                )
+                              }
+                              title="覚えるリストへ登録"
+                              className={`inline-flex items-center gap-0.5 border px-1 py-0.5 font-mono text-[9.5px] font-bold ${
+                                save.wordLearningStatus?.[selectedCard.term] ===
+                                "learning"
+                                  ? "border-[#D4AF37] bg-[#2D230E] text-[#F4D06F]"
+                                  : "border-[#3A332A] bg-[#0B0A0E] text-[#A89F8E]"
+                              }`}
+                            >
+                              <Lightbulb className="h-2.5 w-2.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setDetailWord(selectedCard)}
@@ -2174,7 +2383,8 @@ export default function DungeonPage() {
                             commandPreview.attackHpDamage,
                             commandPreview.attackDamage,
                             commandPreview.attackHpPercent,
-                            commandPreview.attackRetriggers
+                            commandPreview.attackRetriggers,
+                            useSciScale
                           );
                           isLethalPreview = commandPreview.attackLethal;
                         } else if (cmd.role === "guard") {
@@ -2185,14 +2395,15 @@ export default function DungeonPage() {
                               commandPreview.guardRetriggers > 1
                                 ? `${commandPreview.guardRetriggers}連 `
                                 : "";
-                            previewText = `${multi}盾 +${formatJapaneseNumber(commandPreview.guardShield).text}`;
+                            previewText = `${multi}盾 +${formatDefenseMetricNumber(commandPreview.guardShield)}`;
                           }
                         } else if (commandPreview.skillDamage > 0) {
                           previewText = formatAttackPreviewLabel(
                             commandPreview.skillHpDamage,
                             commandPreview.skillDamage,
                             commandPreview.skillHpPercent,
-                            commandPreview.skillRetriggers
+                            commandPreview.skillRetriggers,
+                            useSciScale
                           );
                           isLethalPreview =
                             commandPreview.skillHpDamage >= run.enemyHp;
@@ -2201,7 +2412,7 @@ export default function DungeonPage() {
                             commandPreview.skillRetriggers > 1
                               ? `${commandPreview.skillRetriggers}連 `
                               : "";
-                          previewText = `${multi}盾 +${formatJapaneseNumber(commandPreview.skillShield).text}`;
+                          previewText = `${multi}盾 +${formatDefenseMetricNumber(commandPreview.skillShield)}`;
                         } else {
                           previewText = SKILL_META[selectedCard.skillType].shortTag;
                         }
@@ -2423,11 +2634,13 @@ export default function DungeonPage() {
                   語彙カードを1枚デッキに加える
                 </h2>
                 <p className="mt-0.5 text-[11px] text-[#A89F8E] sm:mt-1 sm:text-xs">
-                  {run.runMode === "random"
-                    ? "全語彙プールからのランダム抽選（未所持カードは今回限りのお試し）。"
-                    : run.runMode === "impromptu"
-                      ? "入力した文章から生まれた語彙（＋強化コピー／今回限りのお試し）が出現。"
-                      : "マイ辞書からの抽選＋時折「お試し」高レアカードが出現します。"}
+                  {run.enemy.isBoss
+                    ? "ボス報酬：いつもの候補2枚＋「初めて出会う語彙」1枚（見送っても図鑑に残ります）。"
+                    : run.runMode === "random"
+                      ? "全語彙プールからのランダム抽選（未所持カードは今回限りのお試し）。"
+                      : run.runMode === "impromptu"
+                        ? "入力した文章から生まれた語彙（＋強化コピー／今回限りのお試し）が出現。"
+                        : "マイ辞書からの抽選＋時折「お試し」高レアカードが出現します。"}
                 </p>
               </div>
 
@@ -2462,6 +2675,11 @@ export default function DungeonPage() {
                         <WordCard
                           word={c}
                           plusLevel={c.plusLevel}
+                          badgeText={
+                            c.instanceId.includes("_unseen_")
+                              ? "初見・お試し"
+                              : undefined
+                          }
                           selected={isSelected}
                           isTemporaryTrial={c.isTemporaryTrial}
                           compact
@@ -2521,14 +2739,48 @@ export default function DungeonPage() {
                               {rSkill.shortTag}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setDetailWord(selectedReward)}
-                            className="inline-flex shrink-0 items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
-                          >
-                            <BookOpen className="h-3 w-3" />
-                            <span>辞書を見る</span>
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {save.wordLearningStatus?.[selectedReward.term] !==
+                              "mastered" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSave(
+                                    setWordLearningStatusInSave(
+                                      save,
+                                      selectedReward.term,
+                                      save.wordLearningStatus?.[selectedReward.term] ===
+                                        "learning"
+                                        ? null
+                                        : "learning"
+                                    )
+                                  )
+                                }
+                                className={`inline-flex shrink-0 items-center gap-1 border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                  save.wordLearningStatus?.[selectedReward.term] ===
+                                  "learning"
+                                    ? "border-[#D4AF37] bg-[#2D230E] text-[#F4D06F]"
+                                    : "border-[#3A332A] bg-[#0B0A0E] text-[#A89F8E] hover:border-[#D4AF37]"
+                                }`}
+                              >
+                                <Lightbulb className="h-3 w-3" />
+                                <span>
+                                  {save.wordLearningStatus?.[selectedReward.term] ===
+                                  "learning"
+                                    ? "覚える中"
+                                    : "覚える"}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDetailWord(selectedReward)}
+                              className="inline-flex shrink-0 items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
+                            >
+                              <BookOpen className="h-3 w-3" />
+                              <span>辞書を見る</span>
+                            </button>
+                          </div>
                         </div>
                         <p className="text-[11px] leading-snug text-[#CFC8B8]">
                           <span style={{ color: rSkill.color }} className="font-bold">
@@ -2571,27 +2823,62 @@ export default function DungeonPage() {
                   カードをクリックで詳しい辞書・能力を確認 ／ 下のボタンでデッキに追加
                 </p>
                 <div className="grid grid-cols-3 gap-2.5">
-                  {run.cardChoices.map((c) => (
-                    <div key={c.instanceId} className="flex flex-col gap-2">
-                      <WordCard
-                        word={c}
-                        plusLevel={c.plusLevel}
-                        displayMode="reward"
-                        isTemporaryTrial={c.isTemporaryTrial}
-                        onClick={() => setDetailWord(c)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRun(chooseCardReward(run, c));
-                          setSelectedRewardCardId(null);
-                        }}
-                        className="w-full cursor-pointer border border-[#D4AF37] bg-[#261E0E] py-2 font-serif text-xs font-extrabold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
-                      >
-                        『{c.term}』をデッキに加える
-                      </button>
-                    </div>
-                  ))}
+                  {run.cardChoices.map((c) => {
+                    const learnStatus = save.wordLearningStatus?.[c.term];
+                    return (
+                      <div key={c.instanceId} className="flex flex-col gap-1.5">
+                        <WordCard
+                          word={c}
+                          plusLevel={c.plusLevel}
+                          displayMode="reward"
+                          badgeText={
+                            c.instanceId.includes("_unseen_")
+                              ? "初見・お試し"
+                              : undefined
+                          }
+                          learningStatus={learnStatus}
+                          isTemporaryTrial={c.isTemporaryTrial}
+                          onClick={() => setDetailWord(c)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRun(chooseCardReward(run, c));
+                            setSelectedRewardCardId(null);
+                          }}
+                          className="w-full cursor-pointer border border-[#D4AF37] bg-[#261E0E] py-2 font-serif text-xs font-extrabold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
+                        >
+                          『{c.term}』をデッキに加える
+                        </button>
+                        {learnStatus !== "mastered" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSave(
+                                setWordLearningStatusInSave(
+                                  save,
+                                  c.term,
+                                  learnStatus === "learning" ? null : "learning"
+                                )
+                              )
+                            }
+                            className={`inline-flex cursor-pointer items-center justify-center gap-1 py-0.5 font-mono text-[10px] transition-colors ${
+                              learnStatus === "learning"
+                                ? "text-[#F4D06F]"
+                                : "text-[#8E8678] hover:text-[#EFE7D6]"
+                            }`}
+                          >
+                            <Lightbulb className="h-3 w-3" />
+                            <span>
+                              {learnStatus === "learning"
+                                ? "✓ 覚えるリスト登録済み"
+                                : "覚えるリストへ追加"}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -2604,8 +2891,8 @@ export default function DungeonPage() {
                 className="w-full border border-[#3A332A] bg-[#0B0A0E] py-2 font-mono text-[11px] text-[#968E7E] hover:text-[#ECE6D8] sm:text-xs"
               >
                 {run.relicIds.includes("black_pact_ascetic")
-                  ? `見送る（禁欲の代償：永続乗算 ×1.45 ＆ 最大HP +10%${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+10%＆×1.22" : ""}）`
-                  : `見送る（デッキを薄く保ち HP+${run.relicIds.includes("blood_meat_relic") ? 9 : 6} 回復${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+10%＆×1.22" : ""}）`}
+                  ? `見送る（禁欲の代償：永続乗算 ×1.45 ＆ 最大HP +10%${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+15＆×1.22" : ""}）`
+                  : `見送る（デッキを薄く保ち HP+${run.relicIds.includes("blood_meat_relic") ? 9 : 6} 回復${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+15＆×1.22" : ""}）`}
               </button>
             </div>
           );
@@ -2814,9 +3101,10 @@ export default function DungeonPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 lg:gap-2">
-                  <span className="inline-flex items-center gap-1 border border-[#2F7D5B] bg-[#11221B] px-2 py-0.5 font-mono text-[11px] font-bold text-[#57B889] lg:px-2.5 lg:py-1 lg:text-xs">
-                    <Heart className="h-3 w-3 lg:h-3.5 lg:w-3.5" />
-                    {run.playerHp}/{run.playerMaxHp}
+                  <span className="inline-flex items-center gap-1 border border-[#2F7D5B] bg-[#11221B] px-2 py-0.5 font-mono text-[11px] font-bold text-[#57B889] tabular-nums lg:px-2.5 lg:py-1 lg:text-xs">
+                    <Heart className="h-3 w-3 shrink-0 lg:h-3.5 lg:w-3.5" />
+                    {formatIntegerWithCommas(run.playerHp)}/
+                    {formatIntegerWithCommas(run.playerMaxHp)}
                   </span>
                   <span className="shrink-0 border border-[#8A7348] bg-[#16131C] px-2 py-0.5 font-mono text-[11px] font-bold text-[#E3B94E] lg:px-2.5 lg:py-1 lg:text-xs">
                     残 {run.libraryActionsRemaining}回
@@ -2833,12 +3121,12 @@ export default function DungeonPage() {
                   className="w-full border border-[#2F7D5B] bg-[#11221B] px-2 py-2 font-serif text-xs font-bold text-[#57B889] hover:bg-[#173026] disabled:cursor-not-allowed disabled:opacity-40 lg:px-3 lg:py-2.5 lg:text-sm"
                 >
                   <span className="lg:hidden">
-                    {isAscetic ? "休息不可（禁欲）" : `休息 (HP+${healAmt})`}
+                    {isAscetic ? "休息不可（禁欲）" : `休息 (HP+${formatIntegerWithCommas(healAmt)})`}
                   </span>
                   <span className="hidden lg:inline">
                     {isAscetic
                       ? "書庫で休息する（禁欲の代償により利用不可）"
-                      : `書庫で休息する（HP+${healAmt}／最大HPの35%回復）`}
+                      : `書庫で休息する（HP+${formatIntegerWithCommas(healAmt)}／最大HPの35%回復）`}
                   </span>
                 </button>
                 <button
@@ -2853,6 +3141,31 @@ export default function DungeonPage() {
                   『不』一括削除（{fCount}枚）
                 </button>
               </div>
+
+              {/* Optional Vocabulary Quiz Challenge (#67) */}
+              {(() => {
+                const quizCandidates = run.deck.filter((c) => c.rank !== "F");
+                if (quizCandidates.length === 0) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pick =
+                        quizCandidates[
+                          Math.floor(Math.random() * quizCandidates.length)
+                        ];
+                      libraryQuizOutcomeRef.current = null;
+                      setLibraryQuizTargets([pick]);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 border border-[#5A4722] bg-[#19140B] px-3 py-1.5 font-mono text-[11px] font-bold text-[#F4D06F] transition-colors hover:border-[#D4AF37] hover:bg-[#261E0E]"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      任意の語彙試練：書庫の意味クイズ（正解で該当札 +1 ＆ 結晶+15pt）
+                    </span>
+                  </button>
+                );
+              })()}
 
               {/* Mobile: Slay-the-Spire style horizontal deck rail + detail + actions (Fits 1 screen) */}
               <div className="space-y-2 lg:hidden">
@@ -3166,6 +3479,22 @@ export default function DungeonPage() {
                 pt（現在 {getPackPoints(save)} pt）
               </span>
             </div>
+            <RunUnseenDiscoveryPanel
+              entries={run.offeredUnseenEntriesInRun ?? []}
+              onInspectTerm={(term) => {
+                const entry =
+                  save.encounteredWords?.[term] ??
+                  save.ownedWords[term] ??
+                  getWordMaster(term);
+                if (entry) {
+                  setDetailWord({
+                    ...entry,
+                    instanceId: `inspect_${term}`,
+                    plusLevel: 0,
+                  });
+                }
+              }}
+            />
             <div className="grid gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
@@ -3260,6 +3589,22 @@ export default function DungeonPage() {
                 </strong>
               </div>
             </div>
+            <RunUnseenDiscoveryPanel
+              entries={run.offeredUnseenEntriesInRun ?? []}
+              onInspectTerm={(term) => {
+                const entry =
+                  save.encounteredWords?.[term] ??
+                  save.ownedWords[term] ??
+                  getWordMaster(term);
+                if (entry) {
+                  setDetailWord({
+                    ...entry,
+                    instanceId: `inspect_${term}`,
+                    plusLevel: 0,
+                  });
+                }
+              }}
+            />
             <div className="flex flex-col gap-2.5 border border-[#4A3E2A] bg-[#141118] p-3 text-left sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-1.5 font-serif text-xs font-bold text-[#F7F3EA]">
@@ -3581,6 +3926,29 @@ export default function DungeonPage() {
             </button>
           ) : undefined
         }
+      />
+
+      <WordQuizDialog
+        open={Boolean(libraryQuizTargets)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            const outcome = libraryQuizOutcomeRef.current;
+            libraryQuizOutcomeRef.current = null;
+            setLibraryQuizTargets(null);
+            if (outcome && run?.phase === "event_library") {
+              setRun(resolveLibraryQuizBonus(run, outcome.term, outcome.isCorrect));
+            }
+          }
+        }}
+        title="静寂の書庫：語彙の意味試練"
+        targets={libraryQuizTargets ?? []}
+        candidateTerms={[
+          ...(run?.deck.map((c) => c.term) ?? []),
+          ...Object.keys(save.ownedWords),
+        ]}
+        onAnswerResult={(term, isCorrect) => {
+          libraryQuizOutcomeRef.current = { term, isCorrect };
+        }}
       />
     </div>
   );
