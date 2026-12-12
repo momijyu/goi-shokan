@@ -13,8 +13,16 @@ import {
   SKILL_META,
   type Rank,
   type SkillType,
+  type WordLearningStatus,
   type WordMasterEntry,
 } from "@/types/game";
+
+export type WordLearningFilter =
+  | "all"
+  | "learning"
+  | "mastered"
+  | "known"
+  | "untagged";
 
 export type WordSortKey =
   | "deck_first"
@@ -30,6 +38,7 @@ export interface WordFilterState {
   attr: string;
   rank: string;
   skill: string;
+  learning?: WordLearningFilter;
   sort: WordSortKey;
   onlyInDeck?: boolean;
 }
@@ -71,15 +80,25 @@ const SORT_LABELS: Record<WordSortKey, string> = {
   plus_desc: "発見回数が多い順",
 };
 
+const LEARNING_FILTER_LABELS: Record<WordLearningFilter, string> = {
+  all: "全学習状態",
+  learning: "覚える中",
+  mastered: "★ 習得済み",
+  known: "知ってた",
+  untagged: "未仕分け",
+};
+
 export function filterAndSortWords<
   T extends WordMasterEntry & { obtainCount?: number; encounterCount?: number },
 >(
   words: T[],
   filter: WordFilterState,
   deckPoolSet?: Set<string>,
-  aceTerm?: string
+  aceTerm?: string,
+  learningStatusMap?: Record<string, WordLearningStatus>
 ): T[] {
   const q = filter.search.trim().toLowerCase();
+  const learningFilter = filter.learning ?? "all";
 
   const filtered = words.filter((w) => {
     if (filter.onlyInDeck && deckPoolSet && !deckPoolSet.has(w.term)) {
@@ -88,6 +107,14 @@ export function filterAndSortWords<
     if (filter.attr !== "all" && w.attribute !== filter.attr) return false;
     if (filter.rank !== "all" && w.rank !== filter.rank) return false;
     if (filter.skill !== "all" && w.skillType !== filter.skill) return false;
+    if (learningFilter !== "all" && learningStatusMap) {
+      const status = learningStatusMap[w.term];
+      if (learningFilter === "untagged") {
+        if (status) return false;
+      } else if (status !== learningFilter) {
+        return false;
+      }
+    }
     if (q) {
       const hit =
         w.term.toLowerCase().includes(q) ||
@@ -139,6 +166,7 @@ interface WordFilterBarProps {
   onChange: (next: WordFilterState) => void;
   showDeckOnlyToggle?: boolean;
   showDeckSort?: boolean;
+  showLearningFilter?: boolean;
   plusDescLabel?: string;
 }
 
@@ -147,6 +175,7 @@ export function WordFilterBar({
   onChange,
   showDeckOnlyToggle = false,
   showDeckSort = false,
+  showLearningFilter = false,
   plusDescLabel = "発見回数が多い順",
 }: WordFilterBarProps) {
   const update = (patch: Partial<WordFilterState>) =>
@@ -218,6 +247,29 @@ export function WordFilterBar({
           ))}
         </SelectContent>
       </Select>
+
+      {/* Learning Status Filter */}
+      {showLearningFilter && (
+        <Select
+          value={value.learning ?? "all"}
+          onValueChange={(v) =>
+            update({ learning: (v ?? "all") as WordLearningFilter })
+          }
+        >
+          <SelectTrigger className="h-8 w-full rounded-none border-[#3A332A] bg-[#141218] text-xs text-[#ECE6D8] sm:w-28">
+            <SelectValue placeholder="学習状態">
+              {LEARNING_FILTER_LABELS[value.learning ?? "all"]}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent className="rounded-none border-[#8A7348] bg-[#141218] text-[#ECE6D8]">
+            <SelectItem value="all">全学習状態</SelectItem>
+            <SelectItem value="learning">覚える中</SelectItem>
+            <SelectItem value="mastered">★ 習得済み</SelectItem>
+            <SelectItem value="known">知ってた</SelectItem>
+            <SelectItem value="untagged">未仕分け</SelectItem>
+          </SelectContent>
+        </Select>
+      )}
 
       {/* Sort */}
       <Select

@@ -17,7 +17,9 @@ import {
   FileText,
   Flame,
   Heart,
+  HelpCircle,
   Layers,
+  Lightbulb,
   Loader2,
   PackageOpen,
   RotateCcw,
@@ -39,6 +41,7 @@ import {
 } from "@/components/BattleStageEffects";
 import { WordCard } from "@/components/WordCard";
 import { WordDetailDialog } from "@/components/WordDetailDialog";
+import { WordQuizDialog } from "@/components/WordQuizDialog";
 import {
   Dialog,
   DialogContent,
@@ -73,6 +76,7 @@ import {
   RANDOM_STYLE_META,
   resolveCovenantEvent,
   resolveLibraryEvent,
+  resolveLibraryQuizBonus,
   startNewRun,
   type RandomDeckStyle,
   type RunState,
@@ -95,6 +99,7 @@ import {
   recordRunResultInSave,
   saveActiveRunState,
   setFastDungeonModeInSave,
+  setWordLearningStatusInSave,
 } from "@/lib/storage";
 import { useWordNetDefinition } from "@/lib/wordDefinitions";
 import {
@@ -449,6 +454,12 @@ export default function DungeonPage() {
   const [combatFx, setCombatFx] = useState<CombatVisualEffect | null>(null);
   const [pendingVictoryRun, setPendingVictoryRun] = useState<RunState | null>(null);
   const [firstBattleCoachDismissed, setFirstBattleCoachDismissed] = useState(false);
+  const [libraryQuizTargets, setLibraryQuizTargets] = useState<WordMasterEntry[] | null>(
+    null
+  );
+  const libraryQuizOutcomeRef = useRef<{ term: string; isCorrect: boolean } | null>(
+    null
+  );
   const isFastMode = Boolean(save.fastDungeonMode);
   const fxCounterRef = useRef(0);
   const enemyMotionCounterRef = useRef(0);
@@ -1351,14 +1362,45 @@ export default function DungeonPage() {
               選択中の語彙詳細
             </span>
             {selectedCard && (
-              <button
-                type="button"
-                onClick={() => setDetailWord(selectedCard)}
-                className="inline-flex items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
-              >
-                <BookOpen className="h-3 w-3" />
-                <span>意味・詳細</span>
-              </button>
+              <div className="flex items-center gap-1">
+                {save.wordLearningStatus?.[selectedCard.term] !== "mastered" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSave(
+                        setWordLearningStatusInSave(
+                          save,
+                          selectedCard.term,
+                          save.wordLearningStatus?.[selectedCard.term] === "learning"
+                            ? null
+                            : "learning"
+                        )
+                      )
+                    }
+                    title="覚えるリストに追加・解除"
+                    className={`inline-flex cursor-pointer items-center gap-0.5 border px-1.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                      save.wordLearningStatus?.[selectedCard.term] === "learning"
+                        ? "border-[#D4AF37] bg-[#2D230E] text-[#F4D06F]"
+                        : "border-[#3A332A] bg-[#0B0A0E] text-[#A89F8E] hover:border-[#D4AF37] hover:text-[#F4D06F]"
+                    }`}
+                  >
+                    <Lightbulb className="h-2.5 w-2.5" />
+                    <span>
+                      {save.wordLearningStatus?.[selectedCard.term] === "learning"
+                        ? "覚える中"
+                        : "覚える"}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailWord(selectedCard)}
+                  className="inline-flex items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
+                >
+                  <BookOpen className="h-3 w-3" />
+                  <span>意味・詳細</span>
+                </button>
+              </div>
             )}
           </div>
           {selectedCard ? (
@@ -1379,6 +1421,17 @@ export default function DungeonPage() {
               <p className="border-t border-[#2A241E] pt-1.5 text-[11px] leading-relaxed text-[#DCD4C2]">
                 スキル：{selectedCard.skillDesc}
               </p>
+              {run.enemy.gimmickType === "repeat_resist" &&
+                (run.termAttackCountsInBattle?.[selectedCard.term] ?? 0) >= 1 && (() => {
+                  const usedCount =
+                    run.termAttackCountsInBattle?.[selectedCard.term] ?? 0;
+                  return (
+                    <p className="border border-[#9A4236] bg-[#261210] px-2 py-1 font-mono text-[10px] font-bold text-[#FFABA0]">
+                      同語耐性：{usedCount + 1}回目の攻撃（
+                      {usedCount === 1 ? "45%軽減" : "75%軽減"}）
+                    </p>
+                  );
+                })()}
               {(() => {
                 const preview = getDynamicSkillPreview(run, selectedCard);
                 return preview ? (
@@ -2083,10 +2136,47 @@ export default function DungeonPage() {
                             [{selAttr.label}]
                           </span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1 font-mono text-[10px]">
+                          {run.enemy.gimmickType === "repeat_resist" &&
+                            (run.termAttackCountsInBattle?.[selectedCard.term] ?? 0) >=
+                              1 && (
+                              <span className="border border-[#9A4236] bg-[#261210] px-1 py-0.5 text-[9px] font-bold text-[#FFABA0]">
+                                耐性-
+                                {(run.termAttackCountsInBattle?.[selectedCard.term] ?? 0) ===
+                                1
+                                  ? "45%"
+                                  : "75%"}
+                              </span>
+                            )}
                           <span className="text-[#ECE6D8]">{selCost}コス</span>
                           <span className="text-[#F07167]">攻{selStats.atk}</span>
                           <span className="text-[#69A3D9]">防{selStats.def}</span>
+                          {save.wordLearningStatus?.[selectedCard.term] !== "mastered" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSave(
+                                  setWordLearningStatusInSave(
+                                    save,
+                                    selectedCard.term,
+                                    save.wordLearningStatus?.[selectedCard.term] ===
+                                      "learning"
+                                      ? null
+                                      : "learning"
+                                  )
+                                )
+                              }
+                              title="覚えるリストへ登録"
+                              className={`inline-flex items-center gap-0.5 border px-1 py-0.5 font-mono text-[9.5px] font-bold ${
+                                save.wordLearningStatus?.[selectedCard.term] ===
+                                "learning"
+                                  ? "border-[#D4AF37] bg-[#2D230E] text-[#F4D06F]"
+                                  : "border-[#3A332A] bg-[#0B0A0E] text-[#A89F8E]"
+                              }`}
+                            >
+                              <Lightbulb className="h-2.5 w-2.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setDetailWord(selectedCard)}
@@ -2521,14 +2611,48 @@ export default function DungeonPage() {
                               {rSkill.shortTag}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setDetailWord(selectedReward)}
-                            className="inline-flex shrink-0 items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
-                          >
-                            <BookOpen className="h-3 w-3" />
-                            <span>辞書を見る</span>
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {save.wordLearningStatus?.[selectedReward.term] !==
+                              "mastered" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSave(
+                                    setWordLearningStatusInSave(
+                                      save,
+                                      selectedReward.term,
+                                      save.wordLearningStatus?.[selectedReward.term] ===
+                                        "learning"
+                                        ? null
+                                        : "learning"
+                                    )
+                                  )
+                                }
+                                className={`inline-flex shrink-0 items-center gap-1 border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                  save.wordLearningStatus?.[selectedReward.term] ===
+                                  "learning"
+                                    ? "border-[#D4AF37] bg-[#2D230E] text-[#F4D06F]"
+                                    : "border-[#3A332A] bg-[#0B0A0E] text-[#A89F8E] hover:border-[#D4AF37]"
+                                }`}
+                              >
+                                <Lightbulb className="h-3 w-3" />
+                                <span>
+                                  {save.wordLearningStatus?.[selectedReward.term] ===
+                                  "learning"
+                                    ? "覚える中"
+                                    : "覚える"}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDetailWord(selectedReward)}
+                              className="inline-flex shrink-0 items-center gap-1 border border-[#8A7348] bg-[#261E0E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F] hover:bg-[#3A2E14]"
+                            >
+                              <BookOpen className="h-3 w-3" />
+                              <span>辞書を見る</span>
+                            </button>
+                          </div>
                         </div>
                         <p className="text-[11px] leading-snug text-[#CFC8B8]">
                           <span style={{ color: rSkill.color }} className="font-bold">
@@ -2571,27 +2695,57 @@ export default function DungeonPage() {
                   カードをクリックで詳しい辞書・能力を確認 ／ 下のボタンでデッキに追加
                 </p>
                 <div className="grid grid-cols-3 gap-2.5">
-                  {run.cardChoices.map((c) => (
-                    <div key={c.instanceId} className="flex flex-col gap-2">
-                      <WordCard
-                        word={c}
-                        plusLevel={c.plusLevel}
-                        displayMode="reward"
-                        isTemporaryTrial={c.isTemporaryTrial}
-                        onClick={() => setDetailWord(c)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRun(chooseCardReward(run, c));
-                          setSelectedRewardCardId(null);
-                        }}
-                        className="w-full cursor-pointer border border-[#D4AF37] bg-[#261E0E] py-2 font-serif text-xs font-extrabold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
-                      >
-                        『{c.term}』をデッキに加える
-                      </button>
-                    </div>
-                  ))}
+                  {run.cardChoices.map((c) => {
+                    const learnStatus = save.wordLearningStatus?.[c.term];
+                    return (
+                      <div key={c.instanceId} className="flex flex-col gap-1.5">
+                        <WordCard
+                          word={c}
+                          plusLevel={c.plusLevel}
+                          displayMode="reward"
+                          learningStatus={learnStatus}
+                          isTemporaryTrial={c.isTemporaryTrial}
+                          onClick={() => setDetailWord(c)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRun(chooseCardReward(run, c));
+                            setSelectedRewardCardId(null);
+                          }}
+                          className="w-full cursor-pointer border border-[#D4AF37] bg-[#261E0E] py-2 font-serif text-xs font-extrabold text-[#F4D06F] transition-colors hover:bg-[#3A2E14]"
+                        >
+                          『{c.term}』をデッキに加える
+                        </button>
+                        {learnStatus !== "mastered" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSave(
+                                setWordLearningStatusInSave(
+                                  save,
+                                  c.term,
+                                  learnStatus === "learning" ? null : "learning"
+                                )
+                              )
+                            }
+                            className={`inline-flex cursor-pointer items-center justify-center gap-1 py-0.5 font-mono text-[10px] transition-colors ${
+                              learnStatus === "learning"
+                                ? "text-[#F4D06F]"
+                                : "text-[#8E8678] hover:text-[#EFE7D6]"
+                            }`}
+                          >
+                            <Lightbulb className="h-3 w-3" />
+                            <span>
+                              {learnStatus === "learning"
+                                ? "✓ 覚えるリスト登録済み"
+                                : "覚えるリストへ追加"}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -2853,6 +3007,31 @@ export default function DungeonPage() {
                   『不』一括削除（{fCount}枚）
                 </button>
               </div>
+
+              {/* Optional Vocabulary Quiz Challenge (#67) */}
+              {(() => {
+                const quizCandidates = run.deck.filter((c) => c.rank !== "F");
+                if (quizCandidates.length === 0) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pick =
+                        quizCandidates[
+                          Math.floor(Math.random() * quizCandidates.length)
+                        ];
+                      libraryQuizOutcomeRef.current = null;
+                      setLibraryQuizTargets([pick]);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 border border-[#5A4722] bg-[#19140B] px-3 py-1.5 font-mono text-[11px] font-bold text-[#F4D06F] transition-colors hover:border-[#D4AF37] hover:bg-[#261E0E]"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      任意の語彙試練：書庫の意味クイズ（正解で該当札 +1 ＆ 結晶+15pt）
+                    </span>
+                  </button>
+                );
+              })()}
 
               {/* Mobile: Slay-the-Spire style horizontal deck rail + detail + actions (Fits 1 screen) */}
               <div className="space-y-2 lg:hidden">
@@ -3581,6 +3760,29 @@ export default function DungeonPage() {
             </button>
           ) : undefined
         }
+      />
+
+      <WordQuizDialog
+        open={Boolean(libraryQuizTargets)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            const outcome = libraryQuizOutcomeRef.current;
+            libraryQuizOutcomeRef.current = null;
+            setLibraryQuizTargets(null);
+            if (outcome && run?.phase === "event_library") {
+              setRun(resolveLibraryQuizBonus(run, outcome.term, outcome.isCorrect));
+            }
+          }
+        }}
+        title="静寂の書庫：語彙の意味試練"
+        targets={libraryQuizTargets ?? []}
+        candidateTerms={[
+          ...(run?.deck.map((c) => c.term) ?? []),
+          ...Object.keys(save.ownedWords),
+        ]}
+        onAnswerResult={(term, isCorrect) => {
+          libraryQuizOutcomeRef.current = { term, isCorrect };
+        }}
       />
     </div>
   );

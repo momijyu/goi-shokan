@@ -283,30 +283,30 @@ function lookupWordNetSync(
 }
 
 const SKILL_DEFINITION_KEYWORDS: Partial<Record<SkillType, RegExp>> = {
-  mimic_last: /模倣|まね|真似|人形|傀儡|操|写|映|代理|身代|似せる/,
-  sacrifice_mult: /犠牲|痛|血|傷|命|覚悟|代償|滅|背水|危|刃|死/,
-  self_harm_mult: /犠牲|痛|血|傷|命|代償|苦|刃|削|自/,
-  moroha_edge: /犠牲|痛|血|傷|刃|剣|両刃|危険|諸刃|滅/,
-  desperation_mult: /危機|窮地|必死|絶望|限界|背水|最後|切迫/,
-  vengeance_flat: /怨|怒|報|復讐|恨|痛み|傷|返/,
-  chaos_curse: /呪|混沌|闇|災|邪|負|不|乱|狂|禍/,
-  f_resonance: /呪|闇|災|邪|負|不|毒|禍|影|不吉/,
-  f_invert: /逆転|反転|転|浄|変|呪|負/,
-  f_sacrifice: /呪|捨|払|浄|供|犠牲|負/,
-  curse_stack: /呪|怨|積|闇|災|禍|重/,
-  guard_stock: /守|盾|防|壁|城|耐|堅|固|蓄/,
-  weaken: /弱|抑|封|静|衰|鈍|怯|鎮/,
-  pierce_burst: /貫|鋭|剣|刃|突|撃|破|斬|砕|刺/,
-  draw: /知|学|書|記|考|思|読|引|導|繋/,
-  energy: /力|気|源|発|動|勢|巡|速|生|満/,
-  retrigger_next: /繰|連|重|再|反復|続|推敲|練|磨/,
-  skill_chain: /技|連|継|鎖|巧|脈|続|繋/,
-  accumulate_cards: /積|蓄|集|数|重|層|増/,
-  cost_amp: /費|注|投|大|重|力|増|強/,
-  diversity_mult: /多|多様|彩|豊|交|組|広|全/,
-  mult_battle: /永|極|光|輝|天|星|真|核|強|増/,
-  mult_next: /倍|強|次|増|高|鋭|勢/,
-  pursuit_combo: /追|連|続|速|撃|攻/,
+  mimic_last: /模倣|まね|真似|人形|傀儡|操|写|映|代理|身代|似せる|再現/,
+  sacrifice_mult: /犠牲|痛|血|傷|命|覚悟|代償|滅|背水|危|刃|死|供/,
+  self_harm_mult: /犠牲|痛|血|傷|命|代償|苦|刃|削|自|涙|哀/,
+  moroha_edge: /犠牲|痛|血|傷|刃|剣|両刃|危険|諸刃|滅|切/,
+  desperation_mult: /危機|窮地|必死|絶望|限界|背水|最後|切迫|起死|立て直/,
+  vengeance_flat: /怨|怒|報|復讐|恨|痛み|傷|返|怒り/,
+  chaos_curse: /呪|混沌|闇|災|邪|負|不|乱|狂|禍|口癖/,
+  f_resonance: /呪|闇|災|邪|負|不|毒|禍|影|不吉|道理|条理/,
+  f_invert: /逆転|反転|転|浄|変|呪|負|逆/,
+  f_sacrifice: /呪|捨|払|浄|供|犠牲|負|断/,
+  curse_stack: /呪|怨|積|闇|災|禍|重|毒/,
+  guard_stock: /守|盾|防|壁|城|耐|堅|固|蓄|忍|防ぐ|装甲/,
+  weaken: /弱|抑|封|静|衰|鈍|怯|鎮|食い違|誤|冷|曖昧/,
+  pierce_burst: /貫|鋭|剣|刃|突|撃|破|斬|砕|刺|断|裂|崩/,
+  draw: /知|学|書|記|考|思|読|引|導|繋|見|記憶|開|探/,
+  energy: /力|気|源|発|動|勢|巡|速|生|満|走|瞬|閃|光/,
+  retrigger_next: /繰|連|重|再|反復|続|推敲|練|磨|完|点睛|果て/,
+  skill_chain: /技|連|継|鎖|巧|脈|続|繋|響|重/,
+  accumulate_cards: /積|蓄|集|数|重|層|増|因|果|積み/,
+  cost_amp: /費|注|投|大|重|力|増|強|奔|流|冴/,
+  diversity_mult: /多|多様|彩|豊|交|組|広|全|変化|万華/,
+  mult_battle: /永|極|光|輝|天|星|真|核|強|増|世界|体系|根/,
+  mult_next: /倍|強|次|増|高|鋭|勢|勝負|懸|決意/,
+  pursuit_combo: /追|連|続|速|撃|攻|迫/,
   english_link: /英|外|語|異|繋|連/,
   english_discount: /英|外|語|軽|減|省/,
   english_purge: /英|外|語|浄|払|除/,
@@ -314,11 +314,12 @@ const SKILL_DEFINITION_KEYWORDS: Partial<Record<SkillType, RegExp>> = {
 
 /**
  * Picks the clearest WordNet definition for a word, preferring glosses whose
- * nuance aligns with the card's `skillType` when multiple meanings exist.
+ * nuance aligns with the card's `skillType` while avoiding circular glosses.
  */
 export function pickBestDefinitionForSkill(
   defs: string[],
-  skillType?: SkillType
+  skillType?: SkillType,
+  term?: string
 ): string | null {
   if (defs.length === 0) return null;
   if (defs.length === 1) return defs[0];
@@ -334,13 +335,18 @@ export function pickBestDefinitionForSkill(
     if (skillPattern && skillPattern.test(d)) {
       score += 12;
     }
-    if (d.length >= 8 && d.length <= 56) {
-      score += 3;
+    if (d.length >= 8 && d.length <= 44) {
+      score += 4;
+    } else if (d.length <= 64) {
+      score += 2;
     } else if (d.length > 90) {
       score -= 2;
     }
     if (/^[（(【\[]/.test(d)) {
       score -= 3;
+    }
+    if (term && (d.startsWith(term) || d.includes(`${term}か、`))) {
+      score -= 6;
     }
     // Slight preference for earlier entries as tie-breaker
     score -= idx * 0.25;
@@ -379,7 +385,7 @@ export function useWordNetDefinition(
   }
   const hit = lookupWordNetSync(map, term);
   return {
-    def: pickBestDefinitionForSkill(hit.defs, skillType),
+    def: pickBestDefinitionForSkill(hit.defs, skillType, term),
     ready: true,
   };
 }

@@ -171,6 +171,7 @@ export interface RunState {
   staircaseStep: 0 | 1 | 2 | 3;
   cardCostOverrides: Record<string, number>;
   mummifiedZeroIds: string[];
+  termAttackCountsInBattle?: Record<string, number>;
 
   // Enemy state
   enemy: EnemyDef;
@@ -510,11 +511,12 @@ function extractOpeningAceCard(
   return drawPile.splice(aceIdx, 1)[0];
 }
 
-function computeEnemyDefenseMult(
+export function computeEnemyDefenseMult(
   gimmickType: EnemyDef["gimmickType"],
   cardsPlayedThisTurn: number,
   cardCost: number,
-  ignoreReduction: boolean
+  ignoreReduction: boolean,
+  repeatAttackCount = 0
 ): number {
   let defenseMult = 1;
   if (gimmickType === "combo_armor") {
@@ -522,6 +524,13 @@ function computeEnemyDefenseMult(
   }
   if (gimmickType === "heavy_dampen" && cardCost >= 2) {
     defenseMult *= 0.6;
+  }
+  if (gimmickType === "repeat_resist") {
+    if (repeatAttackCount === 1) {
+      defenseMult *= 0.55;
+    } else if (repeatAttackCount >= 2) {
+      defenseMult *= 0.25;
+    }
   }
   if (ignoreReduction && defenseMult < 1) {
     defenseMult = 1;
@@ -676,6 +685,7 @@ export function startNewRun(
     staircaseStep: 0,
     cardCostOverrides: {},
     mummifiedZeroIds: [],
+    termAttackCountsInBattle: {},
     enemy: firstEnemy,
     enemyHp: firstEnemy.maxHp,
     enemyShield: 0,
@@ -815,6 +825,7 @@ function cloneStateForPreview(state: RunState, minEnergy: number): RunState {
     attrsPlayedThisBattle: [...state.attrsPlayedThisBattle],
     mummifiedZeroIds: [...state.mummifiedZeroIds],
     cardCostOverrides: { ...state.cardCostOverrides },
+    termAttackCountsInBattle: { ...(state.termAttackCountsInBattle ?? {}) },
     logs: [],
   };
 }
@@ -1735,11 +1746,13 @@ export function playCardFromHand(
       // Consume nextCardMult on first attack trigger
       state.nextCardMult = 1;
 
+      const priorRepeatCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
       const enemyDefenseMult = computeEnemyDefenseMult(
         state.enemy.gimmickType,
         state.cardsPlayedThisTurn,
         card.cost,
-        hasBlackSolo
+        hasBlackSolo,
+        priorRepeatCount
       );
 
       // Pierce or normal shield absorption
@@ -1816,11 +1829,13 @@ export function playCardFromHand(
             state.battleMult
           ));
           state.nextCardMult = 1;
+          const priorRepeatCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
           const burstDefenseMult = computeEnemyDefenseMult(
             state.enemy.gimmickType,
             state.cardsPlayedThisTurn,
             card.cost,
-            hasBlackSolo
+            hasBlackSolo,
+            priorRepeatCount
           );
           const rawBurst = outputValue * burstDefenseMult;
           const burstDmg = Number.isNaN(rawBurst)
@@ -2008,10 +2023,21 @@ export function playCardFromHand(
               : Infinity;
             const pctLabel = Math.round(card.skillPower * 100);
             if (state.lastCombatAction.role === "attack") {
-              applyDamageToEnemy(state, mimicOut, false);
-              totalDamageThisAction += mimicOut;
+              const priorRepeatCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
+              const mimicDefMult = computeEnemyDefenseMult(
+                state.enemy.gimmickType,
+                state.cardsPlayedThisTurn,
+                card.cost,
+                hasBlackSolo,
+                priorRepeatCount
+              );
+              const adjustedMimic = Number.isFinite(mimicOut * mimicDefMult)
+                ? Math.max(1, Math.floor(mimicOut * mimicDefMult))
+                : Infinity;
+              applyDamageToEnemy(state, adjustedMimic, false);
+              totalDamageThisAction += adjustedMimic;
               state.logs.unshift(
-                `模倣再現！直前攻撃の${pctLabel}%（${formatJapaneseNumber(mimicOut).text} DMG）！`
+                `模倣再現！直前攻撃の${pctLabel}%（${formatJapaneseNumber(adjustedMimic).text} DMG）！`
               );
             } else {
               state.playerShield += mimicOut;
@@ -2277,6 +2303,14 @@ export function playCardFromHand(
 
   state.rngStep = rngStep;
   state.lastOutput = lastBreakdown;
+
+  if (totalDamageThisAction > 0) {
+    const prevTermCount = state.termAttackCountsInBattle?.[card.term] ?? 0;
+    state.termAttackCountsInBattle = {
+      ...(state.termAttackCountsInBattle ?? {}),
+      [card.term]: prevTermCount + 1,
+    };
+  }
 
   if (totalDamageThisAction > state.maxDamageDealt) {
     state.maxDamageDealt = totalDamageThisAction;
@@ -3227,6 +3261,45 @@ export function resolveLibraryEvent(
   return state;
 }
 
+/**
+ * Resolves an optional Meaning Quiz challenge inside the Silent Library event (#67).
+ * Correct answers upgrade a deck card (+1) and grant small HP recovery.
+ */
+export function resolveLibraryQuizBonus(
+  prev: RunState,
+  targetTerm: string,
+  won: boolean
+): RunState {
+  if (prev.phase !== "event_library" || prev.libraryActionsRemaining <= 0) {
+    return prev;
+  }
+  const state = { ...prev, deck: [...prev.deck], logs: [...prev.logs] };
+  if (won) {
+    const idx =
+      state.deck.findIndex((c) => c.term === targetTerm) !== -1
+        ? state.deck.findIndex((c) => c.term === targetTerm)
+        : state.deck.findIndex((c) => c.rank !== "F");
+    if (idx !== -1) {
+      const target = state.deck[idx];
+      state.deck[idx] = { ...target, plusLevel: target.plusLevel + 1 };
+      const healed = !state.relicIds.includes("black_pact_ascetic")
+        ? healPlayer(state, 6, false)
+        : 0;
+      state.logs.unshift(
+        `書庫の意味試練に正解！『${target.term}』が +1 強化された${healed > 0 ? `（HP+${healed}）` : ""}！`
+      );
+    }
+  } else {
+    state.logs.unshift(`書庫の意味試練：『${targetTerm}』の意味を取り違えた。`);
+  }
+
+  state.libraryActionsRemaining = Math.max(0, state.libraryActionsRemaining - 1);
+  if (state.libraryActionsRemaining <= 0) {
+    return proceedNextBattleFloor(state);
+  }
+  return state;
+}
+
 export function proceedNextBattleFloor(
   prev: RunState,
   enterEndless = false
@@ -3359,6 +3432,7 @@ export function proceedNextBattleFloor(
     staircaseStep: 0,
     cardCostOverrides: {},
     mummifiedZeroIds: [],
+    termAttackCountsInBattle: {},
     enemy: nextEnemy,
     enemyHp: nextEnemy.maxHp,
     enemyShield: 0,

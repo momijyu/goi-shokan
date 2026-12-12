@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { generateEndlessEnemy } from "../../data/enemies";
+import { getWordMaster } from "../../data/words";
+import {
+  chooseRelicReward,
+  computeEnemyDefenseMult,
+  evaluateDeckBalance,
+  getCommandOutputPreview,
+  getRepeatableRelicStepMultiplier,
+  playCardFromHand,
+  resolveLibraryQuizBonus,
+  startNewRun,
+} from "../battleEngine";
+import { pickBestDefinitionForSkill } from "../wordDefinitions";
+import type { PlayerSaveData, WordMasterEntry } from "../../types/game";
+
+function makeTestSave(terms: string[], aceTerm: string): PlayerSaveData {
+  const ownedWords: PlayerSaveData["ownedWords"] = {};
+  for (const term of terms) {
+    const master = getWordMaster(term);
+    if (!master) continue;
+    ownedWords[term] = {
+      ...master,
+      obtainCount: 1,
+      firstSnippet: "",
+      firstDiscoveredAt: "2026-12-12T00:00:00.000Z",
+    };
+  }
+  return {
+    guestName: "テスト",
+    ownedWords,
+    deckPoolTerms: terms,
+    aceTerm,
+    unlockedAchievements: [],
+    clearedStages: [],
+    discoveredRelics: [],
+    encounteredEnemies: [],
+    runHistories: [],
+    bestDamage: 0,
+    totalSummons: 0,
+  };
+}
+
+function makeWord(
+  term: string,
+  overrides: Partial<WordMasterEntry> = {}
+): WordMasterEntry {
+  return {
+    term,
+    reading: "てすと",
+    pos: "noun",
+    rank: "R",
+    attribute: "logic",
+    cost: 1,
+    baseAtk: 15,
+    baseDef: 15,
+    skillType: "mult_next",
+    skillPower: 1.5,
+    skillDesc: "次カード ×1.5",
+    ...overrides,
+  };
+}
+
+test("generateEndlessEnemy transitions smoothly from stage 1 boss HP and alternates endless boss gimmicks", () => {
+  const rng = () => 0.1;
+  const depth1 = generateEndlessEnemy(1, 550, rng);
+  assert.equal(depth1.isBoss, false);
+  assert.equal(depth1.maxHp, 852);
+  assert.equal(depth1.gimmickType, "heavy_dampen");
+
+  const depth3Boss = generateEndlessEnemy(3, 550, rng);
+  assert.equal(depth3Boss.isBoss, true);
+  assert.equal(depth3Boss.gimmickType, "repeat_resist");
+
+  const depth6Boss = generateEndlessEnemy(6, 550, rng);
+  assert.equal(depth6Boss.isBoss, true);
+  assert.equal(depth6Boss.gimmickType, "combo_armor");
+});
+
+test("getRepeatableRelicStepMultiplier keeps first copy full and tapers duplicates", () => {
+  assert.equal(getRepeatableRelicStepMultiplier("blessing_mult_2", 0), 4.2);
+  assert.equal(getRepeatableRelicStepMultiplier("blessing_mult_2", 1), 2.3);
+  assert.equal(getRepeatableRelicStepMultiplier("blessing_mult_2", 2), 1.7);
+  assert.ok(getRepeatableRelicStepMultiplier("blessing_mult_2", 3) < 1.7);
+
+  assert.equal(getRepeatableRelicStepMultiplier("blessing_exp_015", 0), 5.5);
+  assert.equal(getRepeatableRelicStepMultiplier("blessing_exp_015", 1), 2.8);
+
+  const run = startNewRun(
+    makeTestSave(["思う", "守る", "盾", "剣", "光", "言葉"], "思う"),
+    "stage_1",
+    false
+  );
+  const rewardRun = {
+    ...run,
+    phase: "reward_relic" as const,
+    relicIds: ["blessing_mult_2"],
+    permanentMultBonus: 4.2,
+  };
+  const afterSecond = chooseRelicReward(rewardRun, {
+    id: "blessing_mult_2",
+    name: "極光の結晶",
+    rankLabel: "重複可",
+    category: "scaling",
+    isRepeatable: true,
+    description: "",
+    flavor: "",
+  });
+  assert.equal(afterSecond.permanentMultBonus, Number((4.2 * 2.3).toFixed(4)));
+});
+
+test("computeEnemyDefenseMult and playCardFromHand apply repeat_resist on repeated same-term attacks", () => {
+  assert.equal(computeEnemyDefenseMult("repeat_resist", 0, 2, false, 0), 1);
+  assert.equal(computeEnemyDefenseMult("repeat_resist", 0, 2, false, 1), 0.55);
+  assert.equal(computeEnemyDefenseMult("repeat_resist", 0, 2, false, 2), 0.25);
+  assert.equal(computeEnemyDefenseMult("repeat_resist", 0, 2, true, 2), 1);
+
+  const run = startNewRun(
+    makeTestSave(["剣", "盾", "思う", "守る", "光", "言葉"], "剣"),
+    "stage_1",
+    false
+  );
+  const cardA = run.hand[0];
+  const cardB = run.hand.find((c) => c.term !== cardA.term)!;
+  const repeatBossRun = {
+    ...run,
+    energy: 10,
+    enemy: generateEndlessEnemy(3, 50000, () => 0.1),
+    enemyHp: 100000,
+    enemyShield: 0,
+    termAttackCountsInBattle: {},
+  };
+
+  const previewFirst = getCommandOutputPreview(repeatBossRun, cardA);
+  const afterFirst = playCardFromHand(repeatBossRun, cardA.instanceId, "attack");
+  assert.equal(afterFirst.termAttackCountsInBattle?.[cardA.term], 1);
+  assert.ok(previewFirst.attackHpDamage > 0);
+  assert.ok(previewFirst.attackHpPercent > 0);
+
+  // Put another instance of cardA.term into hand to simulate reusing the same word
+  const secondInstance = { ...cardA, instanceId: `${cardA.instanceId}_copy` };
+  const beforeSecond = {
+    ...afterFirst,
+    hand: [secondInstance, ...afterFirst.hand],
+  };
+  const previewSecond = getCommandOutputPreview(beforeSecond, secondInstance);
+  assert.ok(previewSecond.attackHpDamage < previewFirst.attackHpDamage);
+
+  // Using a different word still hits without repeat_resist penalty
+  const previewOther = getCommandOutputPreview(
+    { ...beforeSecond, hand: [cardB, secondInstance] },
+    cardB
+  );
+  assert.equal(beforeSecond.termAttackCountsInBattle?.[cardB.term] ?? 0, 0);
+  assert.ok(previewOther.attackHpDamage > 0);
+});
+
+test("evaluateDeckBalance flags missing defense and low-cost tempo accurately", () => {
+  const lowDefHeavyPool = [
+    makeWord("重1", { cost: 3, baseAtk: 40, baseDef: 2 }),
+    makeWord("重2", { cost: 3, baseAtk: 42, baseDef: 2 }),
+    makeWord("重3", { cost: 2, baseAtk: 35, baseDef: 3 }),
+    makeWord("重4", { cost: 3, baseAtk: 38, baseDef: 2 }),
+    makeWord("重5", { cost: 2, baseAtk: 30, baseDef: 4 }),
+    makeWord("重6", { cost: 2, baseAtk: 32, baseDef: 3 }),
+  ];
+  const badReport = evaluateDeckBalance(lowDefHeavyPool);
+  const defAxis = badReport.axes.find((a) => a.key === "defense");
+  const tempoAxis = badReport.axes.find((a) => a.key === "tempo");
+  assert.equal(defAxis?.level, "low");
+  assert.equal(tempoAxis?.level, "low");
+  assert.ok(badReport.tips.length >= 1);
+});
+
+test("pickBestDefinitionForSkill prefers skill-aligned glosses and avoids circular glosses", () => {
+  const puppetGloss = pickBestDefinitionForSkill(
+    [
+      "お金のための性交に従事している女性",
+      "人形師によって糸で上から操作される人の小さな人形",
+      "他人のために、いやなことや悪いことをさせられる人",
+    ],
+    "mimic_last",
+    "傀儡"
+  );
+  assert.equal(
+    puppetGloss,
+    "人形師によって糸で上から操作される人の小さな人形"
+  );
+
+  const trembleGloss = pickBestDefinitionForSkill(
+    ["震えるか、震動する", "寒さなどにより震える", "震動であるかのように動く"],
+    "draw",
+    "震える"
+  );
+  assert.notEqual(trembleGloss, "震えるか、震動する");
+});
+
+test("resolveLibraryQuizBonus upgrades the target card and decrements library actions", () => {
+  const run = startNewRun(
+    makeTestSave(["思う", "守る", "盾", "剣", "光", "言葉"], "思う"),
+    "stage_1",
+    false
+  );
+  const libraryRun = {
+    ...run,
+    phase: "event_library" as const,
+    libraryActionsRemaining: 2,
+  };
+  const targetTerm = libraryRun.deck[0].term;
+  const beforePlus = libraryRun.deck[0].plusLevel;
+  const afterWin = resolveLibraryQuizBonus(libraryRun, targetTerm, true);
+  assert.equal(afterWin.deck[0].plusLevel, beforePlus + 1);
+  assert.equal(afterWin.libraryActionsRemaining, 1);
+});

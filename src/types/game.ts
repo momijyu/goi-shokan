@@ -272,7 +272,11 @@ export interface EnemyIntent {
   label: string;
 }
 
-export type EnemyGimmickType = "combo_armor" | "heavy_dampen" | "curse_aura";
+export type EnemyGimmickType =
+  | "combo_armor"
+  | "heavy_dampen"
+  | "curse_aura"
+  | "repeat_resist";
 
 export interface EnemyDef {
   id: string;

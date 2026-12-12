@@ -59,6 +59,7 @@ export default function DeckPage() {
     attr: "all",
     rank: "all",
     skill: "all",
+    learning: "all",
     sort: "deck_first",
     onlyInDeck: false,
   });
@@ -94,7 +95,8 @@ export default function DeckPage() {
     ownedList,
     filter,
     deckPoolSet,
-    save.aceTerm
+    save.aceTerm,
+    learningMap
   );
 
   const handleTogglePool = (term: string) => {
@@ -579,6 +581,7 @@ export default function DeckPage() {
           onChange={setFilter}
           showDeckOnlyToggle
           showDeckSort
+          showLearningFilter
         />
 
         {filteredOwned.length === 0 ? (
