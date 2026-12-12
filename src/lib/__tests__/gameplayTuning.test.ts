@@ -9,6 +9,7 @@ import {
 } from "../bignum";
 import {
   buildCardRewardsFromSave,
+  chooseCardReward,
   chooseRelicReward,
   computeEnemyDefenseMult,
   evaluateDeckBalance,
@@ -255,4 +256,20 @@ test("combat number formatters add commas for player HP and align scientific sca
   // Above 1e72 scale: multiplier aligns with scientific notation instead of mixing 阿僧祇 vs e211
   assert.equal(formatCombatAlignedNumber(1.33e57, true), "1.33e57");
   assert.equal(formatCombatAlignedNumber(2.94e211, true), "2.94e211");
+});
+
+test("singing_chalice grants flat +15 maxHP on reward skip instead of compounding 10%", () => {
+  const save = makeTestSave(["思う", "守る", "盾", "剣", "光", "言葉"], "思う");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const chaliceRewardRun = {
+    ...baseRun,
+    phase: "reward_card" as const,
+    playerMaxHp: 1000,
+    playerHp: 900,
+    relicIds: ["singing_chalice"],
+    permanentMultBonus: 1,
+  };
+  const afterSkip = chooseCardReward(chaliceRewardRun, null);
+  assert.equal(afterSkip.playerMaxHp, 1015);
+  assert.equal(afterSkip.permanentMultBonus, 1.22);
 });

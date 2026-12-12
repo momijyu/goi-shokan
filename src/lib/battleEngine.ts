@@ -2966,7 +2966,7 @@ export function chooseCardReward(
       state.logs.unshift(`報酬を見送り、呼吸を整えて HP+${healed} 回復した。`);
     }
     if (state.relicIds.includes("singing_chalice")) {
-      const chaliceHp = Math.max(4, Math.floor(state.playerMaxHp * 0.1));
+      const chaliceHp = 15;
       state.playerMaxHp += chaliceHp;
       state.playerHp = Math.min(state.playerMaxHp, state.playerHp + chaliceHp);
       state.permanentMultBonus = Number((state.permanentMultBonus * 1.22).toFixed(4));

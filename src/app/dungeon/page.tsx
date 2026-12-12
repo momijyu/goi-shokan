@@ -1334,6 +1334,17 @@ export default function DungeonPage() {
   const intent = getEnemyCurrentIntent(run);
   const lastFmt = run.lastOutput ? formatJapaneseNumber(run.lastOutput.finalOutput) : null;
   const useSciScale = isScientificCombatScale(run);
+  const isIncomingAttack =
+    intent.type === "attack" || intent.type === "heavy_attack";
+  const intentLabelText = isIncomingAttack
+    ? intent.label.replace(
+        /\d[\d,.]*/,
+        formatCombatAlignedNumber(intent.value, useSciScale)
+      )
+    : intent.label;
+  const shieldShortfall = isIncomingAttack
+    ? Math.max(0, intent.value - run.playerShield)
+    : 0;
   const enemyHpPct = Math.max(0, Math.min(100, (run.enemyHp / run.enemy.maxHp) * 100));
   const enemyHpPctLabel = formatPercentOfRemaining(run.enemyHp, run.enemy.maxHp);
   const playerHpPct = Math.max(0, Math.min(100, (run.playerHp / run.playerMaxHp) * 100));
@@ -1797,9 +1808,22 @@ export default function DungeonPage() {
                 </AnimatePresence>
                 <CardInvocationBanner effect={activeCombatFx} compact />
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="inline-flex items-center gap-1 border border-[#5C3530] bg-[#241212] px-1.5 py-0.5 font-mono text-[10px] text-[#E05A47]">
+                  <div className="inline-flex flex-wrap items-center gap-1 border border-[#5C3530] bg-[#241212] px-1.5 py-0.5 font-mono text-[10px] text-[#E05A47]">
                     <AlertOctagon className="h-3 w-3 shrink-0" />
-                    <span>次：{intent.label}</span>
+                    <span>次：{intentLabelText}</span>
+                    {isIncomingAttack && (
+                      <span
+                        className={
+                          shieldShortfall > 0
+                            ? "font-bold text-[#F4D06F]"
+                            : "font-bold text-[#7AC7A2]"
+                        }
+                      >
+                        {shieldShortfall > 0
+                          ? `（あと${formatCombatAlignedNumber(shieldShortfall, useSciScale)}不足）`
+                          : "（受け切り可）"}
+                      </span>
+                    )}
                   </div>
                   <span
                     style={{ color: ATTR_META[run.enemy.attribute].color }}
@@ -1924,9 +1948,22 @@ export default function DungeonPage() {
                 </AnimatePresence>
                 <CardInvocationBanner effect={activeCombatFx} />
                 {/* Enemy Next Intent */}
-                <div className="mb-2 flex items-center gap-2 border border-[#5C3530] bg-[#241212] px-3 py-1 font-mono text-xs text-[#E05A47]">
+                <div className="mb-2 flex flex-wrap items-center justify-center gap-1.5 border border-[#5C3530] bg-[#241212] px-3 py-1 font-mono text-xs text-[#E05A47]">
                   <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
-                  <span>次ターン予告：{intent.label}</span>
+                  <span>次ターン予告：{intentLabelText}</span>
+                  {isIncomingAttack && (
+                    <span
+                      className={
+                        shieldShortfall > 0
+                          ? "font-bold text-[#F4D06F]"
+                          : "font-bold text-[#7AC7A2]"
+                      }
+                    >
+                      {shieldShortfall > 0
+                        ? `（盾あと ${formatCombatAlignedNumber(shieldShortfall, useSciScale)} 不足）`
+                        : "（受け切り可）"}
+                    </span>
+                  )}
                 </div>
 
                 {/* Pixel Sprite */}
@@ -2042,8 +2079,19 @@ export default function DungeonPage() {
                     シールド
                   </span>
                   <div className="text-sm font-bold text-[#5B9BD5] lg:text-base">
-                    {formatJapaneseNumber(run.playerShield).text}
+                    {formatCombatAlignedNumber(run.playerShield, useSciScale)}
                   </div>
+                  {isIncomingAttack && (
+                    <div
+                      className={`mt-0.5 font-mono text-[9.5px] font-bold leading-none ${
+                        shieldShortfall > 0 ? "text-[#F08A7E]" : "text-[#7AC7A2]"
+                      }`}
+                    >
+                      {shieldShortfall > 0
+                        ? `あと${formatCombatAlignedNumber(shieldShortfall, useSciScale)}不足`
+                        : "受け切り可"}
+                    </div>
+                  )}
                 </div>
 
                 <div className="text-right">
@@ -2834,8 +2882,8 @@ export default function DungeonPage() {
                 className="w-full border border-[#3A332A] bg-[#0B0A0E] py-2 font-mono text-[11px] text-[#968E7E] hover:text-[#ECE6D8] sm:text-xs"
               >
                 {run.relicIds.includes("black_pact_ascetic")
-                  ? `見送る（禁欲の代償：永続乗算 ×1.45 ＆ 最大HP +10%${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+10%＆×1.22" : ""}）`
-                  : `見送る（デッキを薄く保ち HP+${run.relicIds.includes("blood_meat_relic") ? 9 : 6} 回復${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+10%＆×1.22" : ""}）`}
+                  ? `見送る（禁欲の代償：永続乗算 ×1.45 ＆ 最大HP +10%${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+15＆×1.22" : ""}）`
+                  : `見送る（デッキを薄く保ち HP+${run.relicIds.includes("blood_meat_relic") ? 9 : 6} 回復${run.relicIds.includes("singing_chalice") ? " ＋ 聖杯：最大HP+15＆×1.22" : ""}）`}
               </button>
             </div>
           );
