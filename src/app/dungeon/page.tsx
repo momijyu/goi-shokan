@@ -61,10 +61,12 @@ import { analyzeTextForPack, MINING_SAMPLE_TEXTS } from "@/lib/analyzer";
 import {
   formatCombatAlignedNumber,
   formatDefenseMetricNumber,
+  formatDurationMs,
   formatIntegerWithCommas,
   formatJapaneseNumber,
   formatPercentOfRemaining,
   getTodayJstDateKey,
+  measureElapsedMs,
 } from "@/lib/bignum";
 import {
   chooseCardReward,
@@ -595,6 +597,7 @@ export default function DungeonPage() {
     const resolvedDailyDate = finalRun.isDaily
       ? (finalRun.dailyDate ?? getTodayJstDateKey())
       : null;
+    const elapsedMs = measureElapsedMs(finalRun.startedAtMs);
 
     const hadWhite = finalRun.relicIds.some((id) => id.startsWith("white_revelation"));
     const hadBlack = finalRun.relicIds.some((id) => id.startsWith("black_pact_"));
@@ -612,6 +615,9 @@ export default function DungeonPage() {
         cleared,
         reachedFloor: finalRun.floor,
         maxDamage: finalRun.maxDamageDealt,
+        firstInfFloor: finalRun.firstInfFloor ?? null,
+        firstInfElapsedMs: finalRun.firstInfElapsedMs ?? null,
+        elapsedMs,
         relicIds: finalRun.relicIds,
         createdAt: new Date().toISOString(),
       },
@@ -635,6 +641,8 @@ export default function DungeonPage() {
         cleared,
         reachedFloor: finalRun.floor,
         maxDamage: finalRun.maxDamageDealt,
+        firstInfFloor: finalRun.firstInfFloor ?? null,
+        firstInfElapsedMs: finalRun.firstInfElapsedMs ?? null,
         relicIds: finalRun.relicIds,
         runProof: {
           deckSize: finalRun.deck.length,
@@ -3467,6 +3475,12 @@ export default function DungeonPage() {
             <p className="text-xs text-[#A89F8E]">
               最大出力：{formatJapaneseNumber(run.maxDamageDealt).text}
             </p>
+            {run.firstInfFloor != null && (
+              <p className="font-mono text-xs font-bold text-[#F4D06F]">
+                初Inf到達：第{run.firstInfFloor}階（タイム{" "}
+                {formatDurationMs(run.firstInfElapsedMs)}）
+              </p>
+            )}
             <div className="inline-flex items-center gap-1.5 border border-[#5A4722] bg-[#16130E] px-3 py-1 font-mono text-xs text-[#F4D06F]">
               <Coins className="h-3.5 w-3.5 text-[#E3B94E]" />
               <span>
@@ -3589,6 +3603,12 @@ export default function DungeonPage() {
                 </strong>
               </div>
             </div>
+            {run.firstInfFloor != null && (
+              <div className="border border-[#5A4722] bg-[#16130E] px-3 py-1.5 font-mono text-xs font-bold text-[#F4D06F]">
+                初Inf到達：第{run.firstInfFloor}階（経過時間{" "}
+                {formatDurationMs(run.firstInfElapsedMs)}）
+              </div>
+            )}
             <RunUnseenDiscoveryPanel
               entries={run.offeredUnseenEntriesInRun ?? []}
               onInspectTerm={(term) => {

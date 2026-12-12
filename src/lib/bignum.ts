@@ -186,3 +186,29 @@ export function formatCombatAlignedNumber(
   }
   return formatJapaneseNumber(raw).text;
 }
+
+/** Computes non-negative elapsed milliseconds from a start epoch timestamp. */
+export function measureElapsedMs(
+  startedAtMs: number | null | undefined
+): number | null {
+  if (typeof startedAtMs !== "number" || !Number.isFinite(startedAtMs)) {
+    return null;
+  }
+  return Math.max(0, Math.round(Date.now() - startedAtMs));
+}
+
+/** Formats elapsed duration in milliseconds into concise Japanese speedrun units. */
+export function formatDurationMs(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return "--";
+  if (ms < 60_000) {
+    return `${(ms / 1000).toFixed(1)}秒`;
+  }
+  const totalSeconds = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return `${hours}時間${String(minutes).padStart(2, "0")}分${String(seconds).padStart(2, "0")}秒`;
+  }
+  return `${minutes}分${String(seconds).padStart(2, "0")}秒`;
+}

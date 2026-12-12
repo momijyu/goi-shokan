@@ -318,6 +318,9 @@ export interface RunHistoryEntry {
   cleared: boolean;
   reachedFloor: number;
   maxDamage: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
+  elapsedMs?: number | null;
   relicIds: string[];
   createdAt: string;
 }
