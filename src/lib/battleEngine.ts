@@ -172,6 +172,7 @@ export interface RunState {
   cardCostOverrides: Record<string, number>;
   mummifiedZeroIds: string[];
   termAttackCountsInBattle?: Record<string, number>;
+  offeredUnseenEntriesInRun?: { term: string; floor: number }[];
 
   // Enemy state
   enemy: EnemyDef;
@@ -686,6 +687,7 @@ export function startNewRun(
     cardCostOverrides: {},
     mummifiedZeroIds: [],
     termAttackCountsInBattle: {},
+    offeredUnseenEntriesInRun: [],
     enemy: firstEnemy,
     enemyHp: firstEnemy.maxHp,
     enemyShield: 0,
@@ -2402,6 +2404,44 @@ function handleEnemyDefeated(prev: RunState, save?: PlayerSaveData): RunState {
   };
 }
 
+function pickUnseenWordForReward(
+  state: RunState,
+  save: PlayerSaveData | undefined,
+  excludeTerms: Set<string>,
+  rng: () => number
+): WordMasterEntry | null {
+  const seenInRun = new Set(
+    (state.offeredUnseenEntriesInRun ?? []).map((e) => e.term)
+  );
+  const encountered = save?.encounteredWords ?? {};
+  const owned = save?.ownedWords ?? {};
+  const nonF = WORD_MASTER_LIST.filter(
+    (w) => w.rank !== "F" && !excludeTerms.has(w.term) && !seenInRun.has(w.term)
+  );
+  const neverSeen = nonF.filter((w) => !owned[w.term] && !encountered[w.term]);
+  if (neverSeen.length > 0) {
+    return neverSeen[Math.floor(rng() * neverSeen.length)];
+  }
+  const unowned = nonF.filter((w) => !owned[w.term]);
+  if (unowned.length > 0) {
+    return unowned[Math.floor(rng() * unowned.length)];
+  }
+  if (nonF.length > 0) {
+    return nonF[Math.floor(rng() * nonF.length)];
+  }
+  return null;
+}
+
+function appendOfferedUnseenEntry(
+  prev: { term: string; floor: number }[] | undefined,
+  term: string,
+  floor: number
+): { term: string; floor: number }[] {
+  const existing = prev ?? [];
+  if (existing.some((e) => e.term === term)) return existing;
+  return [...existing, { term, floor }];
+}
+
 function buildRandomCardRewards(
   state: RunState,
   save?: PlayerSaveData
@@ -2436,6 +2476,21 @@ function buildRandomCardRewards(
     if (choices.length >= 2) break;
     if (!used.has(cand.term)) addChoice(cand, choices.length);
   }
+
+  let nextUnseenEntries = state.offeredUnseenEntriesInRun;
+  if (state.enemy.isBoss) {
+    const unseenPick = pickUnseenWordForReward(state, save, used, rng);
+    if (unseenPick) {
+      used.add(unseenPick.term);
+      choices.push(toBattleCard(unseenPick, 0, `unseen_${state.floor}`, true));
+      nextUnseenEntries = appendOfferedUnseenEntry(
+        nextUnseenEntries,
+        unseenPick.term,
+        state.floor
+      );
+    }
+  }
+
   for (const cand of fullShuffled) {
     if (choices.length >= 3) break;
     if (!used.has(cand.term)) addChoice(cand, choices.length);
@@ -2444,6 +2499,7 @@ function buildRandomCardRewards(
   return {
     ...state,
     cardChoices: choices,
+    offeredUnseenEntriesInRun: nextUnseenEntries,
     rngStep,
   };
 }
@@ -2565,24 +2621,47 @@ export function buildCardRewardsFromSave(
     }
   }
 
-  // 3rd slot: chance for unowned SR/SSR trial card (higher chance deeper in dungeon)
-  const trialChance = state.floor >= 3 ? 0.35 : 0.2;
-  const unownedRare = WORD_MASTER_LIST.filter(
-    (w) => (w.rank === "SR" || w.rank === "SSR") && !save.ownedWords[w.term] && !used.has(w.term)
-  );
-  if (unownedRare.length > 0 && rng() < trialChance) {
-    const trial = unownedRare[Math.floor(rng() * unownedRare.length)];
-    choices.push(toBattleCard(trial, 0, `trial_${state.floor}`, true));
-  } else {
-    const extra = shuffledOwned.find((p) => !used.has(p.term));
-    if (extra) {
-      choices.push(toBattleCard(extra, 0, `pool_${state.floor}_3`, false));
+  // 3rd slot:
+  // On Boss floors, guarantee 1 never-before-seen trial word ("初めて出会う語彙").
+  // On normal floors, keep existing chance for an unowned SR/SSR trial card (preferring unseen).
+  let nextUnseenEntries = state.offeredUnseenEntriesInRun;
+  if (state.enemy.isBoss) {
+    const unseenPick = pickUnseenWordForReward(state, save, used, rng);
+    if (unseenPick) {
+      used.add(unseenPick.term);
+      choices.push(toBattleCard(unseenPick, 0, `unseen_${state.floor}`, true));
+      nextUnseenEntries = appendOfferedUnseenEntry(
+        nextUnseenEntries,
+        unseenPick.term,
+        state.floor
+      );
+    }
+  }
+
+  if (choices.length < 3) {
+    const trialChance = state.floor >= 3 ? 0.35 : 0.2;
+    const encounteredMap = save.encounteredWords ?? {};
+    const unownedRare = WORD_MASTER_LIST.filter(
+      (w) => (w.rank === "SR" || w.rank === "SSR") && !save.ownedWords[w.term] && !used.has(w.term)
+    );
+    const unseenRare = unownedRare.filter((w) => !encounteredMap[w.term]);
+    const rarePool = unseenRare.length > 0 ? unseenRare : unownedRare;
+    if (rarePool.length > 0 && rng() < trialChance) {
+      const trial = rarePool[Math.floor(rng() * rarePool.length)];
+      used.add(trial.term);
+      choices.push(toBattleCard(trial, 0, `trial_${state.floor}`, true));
+    } else {
+      const extra = shuffledOwned.find((p) => !used.has(p.term));
+      if (extra) {
+        choices.push(toBattleCard(extra, 0, `pool_${state.floor}_3`, false));
+      }
     }
   }
 
   return {
     ...state,
     cardChoices: choices,
+    offeredUnseenEntriesInRun: nextUnseenEntries,
     rngStep,
   };
 }

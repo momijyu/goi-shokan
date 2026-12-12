@@ -3,6 +3,7 @@ import test from "node:test";
 import { generateEndlessEnemy } from "../../data/enemies";
 import { getWordMaster } from "../../data/words";
 import {
+  buildCardRewardsFromSave,
   chooseRelicReward,
   computeEnemyDefenseMult,
   evaluateDeckBalance,
@@ -212,4 +213,28 @@ test("resolveLibraryQuizBonus upgrades the target card and decrements library ac
   const afterWin = resolveLibraryQuizBonus(libraryRun, targetTerm, true);
   assert.equal(afterWin.deck[0].plusLevel, beforePlus + 1);
   assert.equal(afterWin.libraryActionsRemaining, 1);
+});
+
+test("buildCardRewardsFromSave guarantees 2 pool cards + 1 never-before-seen trial card on boss victory", () => {
+  const poolTerms = ["思う", "守る", "盾", "剣", "光", "言葉"];
+  const save = makeTestSave(poolTerms, "思う");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const bossRun = {
+    ...baseRun,
+    floor: 8,
+    isEndless: true,
+    enemy: generateEndlessEnemy(3, 550, () => 0.1),
+  };
+
+  const withRewards = buildCardRewardsFromSave(bossRun, save);
+  assert.equal(withRewards.cardChoices.length, 3);
+  const trialChoice = withRewards.cardChoices.find((c) =>
+    c.instanceId.includes("_unseen_")
+  );
+  assert.ok(trialChoice, "Boss reward should include an unseen trial slot");
+  assert.equal(trialChoice.isTemporaryTrial, true);
+  assert.equal(save.ownedWords[trialChoice.term], undefined);
+  assert.equal(withRewards.offeredUnseenEntriesInRun?.length, 1);
+  assert.equal(withRewards.offeredUnseenEntriesInRun?.[0].term, trialChoice.term);
+  assert.equal(withRewards.offeredUnseenEntriesInRun?.[0].floor, 8);
 });

@@ -249,6 +249,47 @@ function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
   );
 }
 
+function RunUnseenDiscoveryPanel({
+  entries,
+  onInspectTerm,
+}: {
+  entries: { term: string; floor: number }[];
+  onInspectTerm: (term: string) => void;
+}) {
+  if (entries.length === 0) return null;
+  const byFloor10 = entries.filter((e) => e.floor <= 10).length;
+  return (
+    <div className="space-y-2 border border-[#3E3427] bg-[#0E0D13] p-3 text-left">
+      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+        <span className="font-bold text-[#F4D06F]">
+          このランで出会った初見語彙（ボス枠）
+        </span>
+        <span className="text-[#A89F8E]">
+          10階まで {byFloor10}語 ／ 累計 {entries.length}語
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {entries.map((e) => (
+          <button
+            key={`${e.floor}_${e.term}`}
+            type="button"
+            onClick={() => onInspectTerm(e.term)}
+            className="cursor-pointer border border-[#5A4722] bg-[#19140B] px-2 py-0.5 font-serif text-xs font-bold text-[#EFE7D6] transition-colors hover:border-[#D4AF37] hover:text-[#F4D06F]"
+          >
+            {e.term}
+            <span className="ml-1 font-mono text-[9.5px] text-[#8E8678]">
+              ({e.floor}F)
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="text-[10px] text-[#8E8678]">
+        ※ 取らずに見送った語彙も図鑑の「迷宮遭遇」に記録されています（タップで意味を確認）
+      </p>
+    </div>
+  );
+}
+
 function DeckBalancePanel({
   poolWords,
   aceWord,
@@ -2513,11 +2554,13 @@ export default function DungeonPage() {
                   語彙カードを1枚デッキに加える
                 </h2>
                 <p className="mt-0.5 text-[11px] text-[#A89F8E] sm:mt-1 sm:text-xs">
-                  {run.runMode === "random"
-                    ? "全語彙プールからのランダム抽選（未所持カードは今回限りのお試し）。"
-                    : run.runMode === "impromptu"
-                      ? "入力した文章から生まれた語彙（＋強化コピー／今回限りのお試し）が出現。"
-                      : "マイ辞書からの抽選＋時折「お試し」高レアカードが出現します。"}
+                  {run.enemy.isBoss
+                    ? "ボス報酬：いつもの候補2枚＋「初めて出会う語彙」1枚（見送っても図鑑に残ります）。"
+                    : run.runMode === "random"
+                      ? "全語彙プールからのランダム抽選（未所持カードは今回限りのお試し）。"
+                      : run.runMode === "impromptu"
+                        ? "入力した文章から生まれた語彙（＋強化コピー／今回限りのお試し）が出現。"
+                        : "マイ辞書からの抽選＋時折「お試し」高レアカードが出現します。"}
                 </p>
               </div>
 
@@ -2552,6 +2595,11 @@ export default function DungeonPage() {
                         <WordCard
                           word={c}
                           plusLevel={c.plusLevel}
+                          badgeText={
+                            c.instanceId.includes("_unseen_")
+                              ? "初見・お試し"
+                              : undefined
+                          }
                           selected={isSelected}
                           isTemporaryTrial={c.isTemporaryTrial}
                           compact
@@ -2703,6 +2751,11 @@ export default function DungeonPage() {
                           word={c}
                           plusLevel={c.plusLevel}
                           displayMode="reward"
+                          badgeText={
+                            c.instanceId.includes("_unseen_")
+                              ? "初見・お試し"
+                              : undefined
+                          }
                           learningStatus={learnStatus}
                           isTemporaryTrial={c.isTemporaryTrial}
                           onClick={() => setDetailWord(c)}
@@ -3345,6 +3398,22 @@ export default function DungeonPage() {
                 pt（現在 {getPackPoints(save)} pt）
               </span>
             </div>
+            <RunUnseenDiscoveryPanel
+              entries={run.offeredUnseenEntriesInRun ?? []}
+              onInspectTerm={(term) => {
+                const entry =
+                  save.encounteredWords?.[term] ??
+                  save.ownedWords[term] ??
+                  getWordMaster(term);
+                if (entry) {
+                  setDetailWord({
+                    ...entry,
+                    instanceId: `inspect_${term}`,
+                    plusLevel: 0,
+                  });
+                }
+              }}
+            />
             <div className="grid gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
@@ -3439,6 +3508,22 @@ export default function DungeonPage() {
                 </strong>
               </div>
             </div>
+            <RunUnseenDiscoveryPanel
+              entries={run.offeredUnseenEntriesInRun ?? []}
+              onInspectTerm={(term) => {
+                const entry =
+                  save.encounteredWords?.[term] ??
+                  save.ownedWords[term] ??
+                  getWordMaster(term);
+                if (entry) {
+                  setDetailWord({
+                    ...entry,
+                    instanceId: `inspect_${term}`,
+                    plusLevel: 0,
+                  });
+                }
+              }}
+            />
             <div className="flex flex-col gap-2.5 border border-[#4A3E2A] bg-[#141118] p-3 text-left sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-1.5 font-serif text-xs font-bold text-[#F7F3EA]">
