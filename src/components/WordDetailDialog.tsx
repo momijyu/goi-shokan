@@ -182,13 +182,16 @@ export function WordDetailDialog({
                   </ul>
                   {(defSource === "wordnet" ||
                     defSource === "derived" ||
-                    defSource === "wiktionary") && (
+                    defSource === "wiktionary" ||
+                    defSource === "curated") && (
                     <p className="flex flex-wrap items-center justify-between gap-2 pt-0.5 font-mono text-[10px] text-[#7D7568]">
                       <span>
                         {defSource === "wordnet" ? (
                           "出典：日本語WordNet (NICT)"
                         ) : defSource === "derived" ? (
                           "出典：日本語WordNet (NICT) 語幹参照"
+                        ) : defSource === "curated" ? (
+                          "出典：語彙召喚 収録語釈"
                         ) : (
                           <>
                             出典：

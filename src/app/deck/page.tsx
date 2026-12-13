@@ -69,7 +69,7 @@ export default function DeckPage() {
   const [presetNameInput, setPresetNameInput] = useState("");
   const [presetsOpen, setPresetsOpen] = useState(true);
   const [cardDisplayMode, setCardDisplayMode] =
-    useState<WordCardDisplayMode>("meaning");
+    useState<WordCardDisplayMode>("battle");
   const [quizTargets, setQuizTargets] = useState<WordMasterEntry[] | null>(null);
   const learningMap = save.wordLearningStatus ?? {};
   const learningCount = Object.values(learningMap).filter(

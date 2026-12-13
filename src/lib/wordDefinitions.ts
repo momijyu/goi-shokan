@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import {
+  getPilotRewardMeaning,
+  getSupplementalDetailDefinitions,
+} from "@/data/pilotRewardMeanings";
 import { getDictFileUrl } from "@/lib/dictConfig";
 import type { SkillType } from "@/types/game";
 
 export interface WordDefinitionLookupResult {
   defs: string[];
-  source: "wordnet" | "derived" | "wiktionary" | null;
+  source: "wordnet" | "derived" | "wiktionary" | "curated" | null;
 }
 
 export interface MeaningQuizChoice {
@@ -17,7 +21,7 @@ export interface MeaningQuizChoice {
 export interface MeaningQuizQuestion {
   term: string;
   choices: MeaningQuizChoice[];
-  source: "wordnet" | "derived" | "wiktionary";
+  source: "wordnet" | "derived" | "wiktionary" | "curated";
 }
 
 /**
@@ -104,16 +108,42 @@ const ORTHOGRAPHY_ALIASES: Record<string, string[]> = {
   悔しい: ["口惜しい"],
   未曾有: ["未曽有"],
   生贄: ["生け贄", "犠牲"],
+  背水之陣: ["背水の陣"],
+  諸刃: ["もろは"],
 };
 
 const wiktionaryCache = new Map<string, string[]>();
 
-const WIKTIONARY_STOP_SECTIONS = new Set([
+const WIKTIONARY_FOREIGN_LANGUAGES = new Set([
   "中国語",
   "朝鮮語",
   "韓国語",
   "英語",
   "古典日本語",
+  "古語",
+  "漢文",
+  "琉球語",
+  "沖縄語",
+  "アイヌ語",
+  "ベトナム語",
+  "フランス語",
+  "ドイツ語",
+  "スペイン語",
+  "イタリア語",
+  "ロシア語",
+  "ポルトガル語",
+  "オランダ語",
+  "ラテン語",
+  "ギリシア語",
+  "アラビア語",
+  "タイ語",
+  "インドネシア語",
+  "モンゴル語",
+  "サンスクリット",
+  "エスペラント",
+]);
+
+const WIKTIONARY_SKIP_SUBSECTIONS = new Set([
   "翻訳",
   "関連語",
   "類義語",
@@ -125,11 +155,24 @@ const WIKTIONARY_STOP_SECTIONS = new Set([
   "活用",
   "発音",
   "異表記",
+  "表記",
   "諸言語への影響",
+  "語源",
+  "由来",
+  "用法",
+  "用例",
+  "例文",
+  "和語の漢字表記",
+  "解説",
+  "備考",
+  "参考",
+  "派生語",
+  "複合語",
+  "成語",
+  "同音異義語",
 ]);
 
-const WIKTIONARY_SKIP_HEADERS = new Set([
-  "日本語",
+const WIKTIONARY_POS_HEADERS = new Set([
   "名詞",
   "固有名詞",
   "代名詞",
@@ -140,6 +183,7 @@ const WIKTIONARY_SKIP_HEADERS = new Set([
   "連体詞",
   "接続詞",
   "感動詞",
+  "感嘆詞",
   "助詞",
   "助動詞",
   "接頭辞",
@@ -147,56 +191,144 @@ const WIKTIONARY_SKIP_HEADERS = new Set([
   "成句",
   "熟語",
   "慣用句",
-  "語源",
-  "用法",
-  "和語の漢字表記",
+  "ことわざ",
+  "諺",
+  "数詞",
+  "助数詞",
+  "連語",
+  "間投詞",
+  "造語要素",
 ]);
 
-function extractJapaneseWiktionaryDefs(extract: string, term: string): string[] {
+function isWiktionaryPosHeader(line: string): boolean {
+  const normalized = line
+    .replace(/[（(][^）)]*[）)]/g, "")
+    .replace(/\s+\d+$/, "")
+    .trim();
+  if (!normalized) return false;
+  const tokens = normalized.split(/[・／/,、\s]+/).filter(Boolean);
+  return tokens.length > 0 && tokens.every((tok) => WIKTIONARY_POS_HEADERS.has(tok));
+}
+
+function isWiktionaryPronunciationOrMetaLine(line: string): boolean {
+  if (/[↗↘]/.test(line)) return true;
+  if (/^IPA(?:\(\?\))?:/i.test(line)) return true;
+  if (/^[(（](?:東京式|京阪式|標準語|共通語|発音|アクセント)/.test(line)) {
+    return true;
+  }
+  if (/\[[^\]]+\]\s*[(（](?:頭高|中高|尾高|平板)/.test(line)) {
+    return true;
+  }
+  return false;
+}
+
+export function extractWiktionaryRedirectTerm(extract: string): string | null {
   const lines = extract.split("\n").map((l) => l.trim());
-  let inJapanese = !lines.includes("日本語");
+  const hasJapaneseHeading = lines.includes("日本語");
+  let inJapanese = !hasJapaneseHeading;
+  let seenJapaneseHeading = false;
+
+  for (const line of lines) {
+    if (!line) continue;
+    if (line === "日本語") {
+      inJapanese = true;
+      seenJapaneseHeading = true;
+      continue;
+    }
+    if (WIKTIONARY_FOREIGN_LANGUAGES.has(line)) {
+      if (seenJapaneseHeading) break;
+      inJapanese = false;
+      continue;
+    }
+    if (!inJapanese) continue;
+
+    const quotedMatch = line.match(/^[「『]([^「」『』]{1,24})[」』]\s*(?:を|も)?参照[。.]?$/);
+    if (quotedMatch?.[1]) {
+      return quotedMatch[1].trim();
+    }
+    const bareMatch = line.match(/^([^\s（(「『:：]{1,24})[\s　]+(?:を|も)?参照[。.]?$/);
+    if (bareMatch?.[1]) {
+      return bareMatch[1].trim();
+    }
+  }
+  return null;
+}
+
+export function extractJapaneseWiktionaryDefs(extract: string, term: string): string[] {
+  const lines = extract.split("\n").map((l) => l.trim());
+  const hasJapaneseHeading = lines.includes("日本語");
+  let inJapanese = !hasJapaneseHeading;
+  let seenJapaneseHeading = false;
   let skipSubsection = false;
+  const compactTerm = term.replace(/[\s・･]/g, "");
   const defs: string[] = [];
 
   for (const line of lines) {
     if (!line) continue;
     if (line === "日本語") {
       inJapanese = true;
+      seenJapaneseHeading = true;
+      skipSubsection = false;
+      continue;
+    }
+    if (WIKTIONARY_FOREIGN_LANGUAGES.has(line)) {
+      if (seenJapaneseHeading) break;
+      inJapanese = false;
       skipSubsection = false;
       continue;
     }
     if (!inJapanese) continue;
 
-    if (WIKTIONARY_STOP_SECTIONS.has(line)) {
-      if (line === "中国語" || line === "朝鮮語" || line === "韓国語" || line === "英語") {
-        break;
-      }
+    if (WIKTIONARY_SKIP_SUBSECTIONS.has(line)) {
       skipSubsection = true;
       continue;
     }
-    if (WIKTIONARY_SKIP_HEADERS.has(line)) {
-      skipSubsection = line === "語源" || line === "用法";
+    if (isWiktionaryPosHeader(line)) {
+      skipSubsection = false;
       continue;
     }
     if (skipSubsection) continue;
 
-    // Skip headword echo lines (e.g. "一刀両断（いっとうりょうだん）") and meta notices
+    if (isWiktionaryPronunciationOrMetaLine(line)) {
+      continue;
+    }
+
+    const compactLine = line.replace(/[\s・･]/g, "");
+    // Skip headword echo lines (e.g. "一刀両断（いっとうりょうだん）", "縦横 無尽（じゅうおうむじん）", "もろは【両刃・諸刃】")
     if (
-      line === term ||
-      line.startsWith(`${term}（`) ||
-      line.startsWith(`${term}(`) ||
+      compactLine === compactTerm ||
+      compactLine.startsWith(`${compactTerm}（`) ||
+      compactLine.startsWith(`${compactTerm}(`) ||
+      compactLine.startsWith(`${compactTerm}【`) ||
       line.startsWith(`${term} `) ||
-      line.endsWith("も参照。") ||
-      line.startsWith("（") ||
+      /(?:も|を)?参照[。.]?$/.test(line) ||
+      line.startsWith("(") ||
       line.startsWith("「") ||
       line.startsWith("『") ||
       line.startsWith("*") ||
       line.startsWith("・") ||
-      /^(類義語|対義語|関連語|発音|活用|例文|用例)[:：]/.test(line)
+      line.startsWith("※") ||
+      line.startsWith("―") ||
+      line.startsWith("──") ||
+      /^(?:類義語|対義語|関連語|発音|活用|例文|用例|出典|由来|注|例)[:：]/.test(line)
     ) {
       continue;
     }
-    // Skip literary quote citations like "...（太宰治『...』）"
+
+    // Keep definitions that open with a contextual parenthetical gloss (e.g. 明鏡止水:
+    // "（「明鏡」とは…）何の邪念も無く…"), while still skipping meta-only parentheticals.
+    if (line.startsWith("（")) {
+      const closeIdx = line.indexOf("）");
+      const inner = closeIdx !== -1 ? line.slice(1, closeIdx) : "";
+      const trailing = closeIdx !== -1 ? line.slice(closeIdx + 1).trim() : "";
+      const isMetaParen =
+        /^(?:東京式|京阪式|発音|アクセント|用例|例文|例|出典|由来)/.test(inner);
+      if (closeIdx === -1 || isMetaParen || trailing.length < 4) {
+        continue;
+      }
+    }
+
+    // Skip literary quote citations like "...（種田山頭火『道中記』）"
     if (/（[^）]*『[^』]+』[^）]*）$/.test(line)) {
       continue;
     }
@@ -212,33 +344,63 @@ function extractJapaneseWiktionaryDefs(extract: string, term: string): string[] 
   return defs;
 }
 
-async function lookupWiktionaryDefinitions(term: string): Promise<string[]> {
-  if (typeof window === "undefined") return [];
-  const cached = wiktionaryCache.get(term);
-  if (cached) return cached;
-
+async function fetchWiktionaryExtractFromApi(title: string): Promise<string | null> {
+  if (typeof window === "undefined") return null;
   try {
     const url = `https://ja.wiktionary.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(
-      term
+      title
     )}&origin=*&format=json`;
     const res = await fetch(url);
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const data = (await res.json()) as {
       query?: { pages?: Record<string, { missing?: string; extract?: string }> };
     };
     const pages = data.query?.pages;
-    if (!pages) return [];
+    if (!pages) return null;
     const page = Object.values(pages)[0];
-    if (!page || "missing" in page || !page.extract) {
-      wiktionaryCache.set(term, []);
-      return [];
-    }
-    const defs = extractJapaneseWiktionaryDefs(page.extract, term);
-    wiktionaryCache.set(term, defs);
-    return defs;
+    if (!page || "missing" in page || !page.extract) return null;
+    return page.extract;
   } catch {
-    return [];
+    return null;
   }
+}
+
+async function lookupWiktionaryDefinitions(
+  term: string,
+  customFetcher?: (title: string) => Promise<string | null>
+): Promise<string[]> {
+  if (!customFetcher) {
+    if (typeof window === "undefined") return [];
+    const cached = wiktionaryCache.get(term);
+    if (cached) return cached;
+  }
+
+  const fetchExtract = customFetcher ?? fetchWiktionaryExtractFromApi;
+  const tried = new Set<string>();
+  const queue = [term, ...(ORTHOGRAPHY_ALIASES[term] ?? [])];
+
+  while (queue.length > 0) {
+    const candidate = queue.shift()!;
+    if (!candidate || tried.has(candidate)) continue;
+    tried.add(candidate);
+
+    const extract = await fetchExtract(candidate);
+    if (!extract) continue;
+
+    const defs = extractJapaneseWiktionaryDefs(extract, candidate);
+    if (defs.length > 0) {
+      if (!customFetcher) wiktionaryCache.set(term, defs);
+      return defs;
+    }
+
+    const redirectTarget = extractWiktionaryRedirectTerm(extract);
+    if (redirectTarget && !tried.has(redirectTarget)) {
+      queue.unshift(redirectTarget);
+    }
+  }
+
+  if (!customFetcher) wiktionaryCache.set(term, []);
+  return [];
 }
 
 const SUFFIX_FALLBACK_RULES: [string, string][] = [
@@ -248,7 +410,7 @@ const SUFFIX_FALLBACK_RULES: [string, string][] = [
   ["感", "を伴う感覚・印象"],
 ];
 
-function lookupWordNetSync(
+export function lookupWordNetSync(
   map: Map<string, string[]>,
   term: string
 ): WordDefinitionLookupResult {
@@ -390,19 +552,63 @@ export function useWordNetDefinition(
   };
 }
 
+/**
+ * Pure resolver matching the Dungeon Reward Card meaning pathway (no Wiktionary API):
+ * checks curated local reward meanings first, then local WordNet (exact, alias, suffix).
+ */
+export function resolveRewardCardMeaning(
+  term: string,
+  wordNetMap: Map<string, string[]> | null,
+  skillType?: SkillType
+): { def: string | null; source: "curated" | "wordnet" | "derived" | null } {
+  const curated = getPilotRewardMeaning(term);
+  if (curated) {
+    return { def: curated, source: "curated" };
+  }
+  if (!wordNetMap) {
+    return { def: null, source: null };
+  }
+  const hit = lookupWordNetSync(wordNetMap, term);
+  if (hit.defs.length === 0) {
+    return { def: null, source: null };
+  }
+  return {
+    def: pickBestDefinitionForSkill(hit.defs, skillType, term),
+    source: hit.source === "derived" ? "derived" : "wordnet",
+  };
+}
+
+export interface LookupWordDefinitionOptions {
+  wordNetMap?: Map<string, string[]>;
+  fetchWiktionaryExtract?: (title: string) => Promise<string | null>;
+}
+
 export async function lookupWordDefinitions(
-  term: string
+  term: string,
+  options?: LookupWordDefinitionOptions
 ): Promise<WordDefinitionLookupResult> {
-  const map = await getWordNetDefinitionsMap();
+  const map = options?.wordNetMap ?? (await getWordNetDefinitionsMap());
   const localHit = lookupWordNetSync(map, term);
   if (localHit.defs.length > 0) {
     return localHit;
   }
 
   // On-demand fallback via Japanese Wiktionary MediaWiki API (not bundled in repo)
-  const wiktDefs = await lookupWiktionaryDefinitions(term);
+  const wiktDefs = await lookupWiktionaryDefinitions(
+    term,
+    options?.fetchWiktionaryExtract
+  );
   if (wiktDefs.length > 0) {
     return { defs: wiktDefs, source: "wiktionary" };
+  }
+
+  const curatedDefs = getSupplementalDetailDefinitions(term);
+  if (curatedDefs.length > 0) {
+    return { defs: curatedDefs, source: "curated" };
+  }
+  const rewardFallback = getPilotRewardMeaning(term);
+  if (rewardFallback) {
+    return { defs: [rewardFallback], source: "curated" };
   }
 
   return { defs: [], source: null };

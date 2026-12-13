@@ -93,8 +93,7 @@ export function WordCard({
   const skillMeta = SKILL_META[word.skillType];
   const displayCost = effectiveCost ?? word.cost;
   const stats = getEffectiveStats(word, plusLevel);
-  const pilotMeaning =
-    displayMode === "reward" ? getPilotRewardMeaning(word.term) : null;
+  const pilotMeaning = getPilotRewardMeaning(word.term);
   const { def: wordDef, ready: wordDefReady } = useWordNetDefinition(
     word.term,
     (displayMode === "meaning" || (displayMode === "reward" && !pilotMeaning)) &&
@@ -103,6 +102,7 @@ export function WordCard({
     word.skillType
   );
   const resolvedRewardMeaning = pilotMeaning ?? wordDef;
+  const resolvedDisplayMeaning = wordDef ?? pilotMeaning;
 
   const isHighTier = word.rank === "SSR" || word.rank === "UR";
   const hasCorners = word.rank === "SR" || isHighTier;
@@ -351,23 +351,18 @@ export function WordCard({
               </div>
               <p
                 className={`line-clamp-3 text-[10.5px] leading-snug break-words ${
-                  displayMode === "meaning" && wordDef
+                  displayMode === "meaning" && resolvedDisplayMeaning
                     ? "text-[#EFE7D6]"
                     : "text-[#CFC8B8]"
                 }`}
               >
                 {displayMode === "meaning" ? (
-                  wordDef ? (
-                    wordDef
+                  resolvedDisplayMeaning ? (
+                    resolvedDisplayMeaning
                   ) : !wordDefReady ? (
                     <span className="text-[#8E8678]">語釈を読み込み中…</span>
                   ) : (
-                    <>
-                      <span className="mr-1 font-mono text-[9.5px] text-[#8A7348]">
-                        [効果]
-                      </span>
-                      {word.skillDesc}
-                    </>
+                    <span className="text-[#787166]">（タップで辞書確認）</span>
                   )
                 ) : (
                   word.skillDesc
