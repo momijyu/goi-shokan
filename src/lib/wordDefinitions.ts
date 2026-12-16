@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import {
   getPilotRewardMeaning,
   getSupplementalDetailDefinitions,
+  PILOT_REWARD_MEANINGS,
 } from "@/data/pilotRewardMeanings";
 import { getDictFileUrl } from "@/lib/dictConfig";
 import type { SkillType } from "@/types/game";
@@ -627,14 +628,18 @@ function pickBestQuizDefinition(defs: string[], term: string): string | null {
 }
 
 /**
- * Builds a 4-choice meaning quiz for `targetTerm` using WordNet / Wiktionary glosses.
+ * Builds a 4-choice meaning quiz for `targetTerm` using WordNet / Wiktionary / curated glosses.
  */
 export async function generateMeaningQuiz(
   targetTerm: string,
-  candidateTerms: string[] = []
+  candidateTerms: string[] = [],
+  options?: LookupWordDefinitionOptions
 ): Promise<MeaningQuizQuestion | null> {
-  const map = await getWordNetDefinitionsMap();
-  const targetResult = await lookupWordDefinitions(targetTerm);
+  const map = options?.wordNetMap ?? (await getWordNetDefinitionsMap());
+  const targetResult = await lookupWordDefinitions(targetTerm, {
+    wordNetMap: map,
+    fetchWiktionaryExtract: options?.fetchWiktionaryExtract,
+  });
   if (targetResult.defs.length === 0 || !targetResult.source) {
     return null;
   }
@@ -660,7 +665,12 @@ export async function generateMeaningQuiz(
   for (const cand of shuffledCandidates) {
     if (distractorTexts.length >= 3) break;
     const hit = lookupWordNetSync(map, cand);
-    tryAddDistractor(cand, hit.defs);
+    if (hit.defs.length > 0) {
+      tryAddDistractor(cand, hit.defs);
+    } else {
+      const curated = getPilotRewardMeaning(cand);
+      if (curated) tryAddDistractor(cand, [curated]);
+    }
   }
 
   // Fill remaining distractors from random WordNet entries
@@ -672,6 +682,17 @@ export async function generateMeaningQuiz(
       const randKey = keys[Math.floor(Math.random() * keys.length)];
       if (!randKey || randKey.length < 2) continue;
       tryAddDistractor(randKey, map.get(randKey));
+    }
+  }
+
+  // Offline / curated fallback so 4-choice generation always completes without external API
+  if (distractorTexts.length < 3) {
+    const curatedPairs = Object.entries(PILOT_REWARD_MEANINGS).sort(
+      () => Math.random() - 0.5
+    );
+    for (const [term, def] of curatedPairs) {
+      if (distractorTexts.length >= 3) break;
+      tryAddDistractor(term, [def]);
     }
   }
 

@@ -8,6 +8,7 @@ import { getWordMaster, WORD_MASTER_LIST } from "../../data/words";
 import {
   extractJapaneseWiktionaryDefs,
   extractWiktionaryRedirectTerm,
+  generateMeaningQuiz,
   lookupWordDefinitions,
   resolveRewardCardMeaning,
 } from "../wordDefinitions";
@@ -296,5 +297,19 @@ test("detail lookup pathway resolves all 8 target words and 諸刃 offline witho
     });
     assert.equal(offlineRes.source, "curated", `${term} offline should degrade to curated`);
     assert.ok(offlineRes.defs.length > 0);
+  }
+});
+
+test("generateMeaningQuiz generates 4-choice questions offline for curated and WordNet cards", async () => {
+  const wordNetMap = loadLocalWordNetMap();
+  const candidates = ["因果律", "モノリス", "明鏡止水", "縦横無尽", "疾風", "示唆"];
+  for (const term of ["因果律", "疾風", "示唆"]) {
+    const q = await generateMeaningQuiz(term, candidates, {
+      wordNetMap,
+      fetchWiktionaryExtract: async () => null,
+    });
+    assert.ok(q, `Expected 4-choice quiz for ${term}`);
+    assert.equal(q.choices.length, 4);
+    assert.equal(q.choices.filter((c) => c.isCorrect).length, 1);
   }
 });

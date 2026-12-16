@@ -332,6 +332,15 @@ export interface DeckPreset {
 
 export type WordLearningStatus = "known" | "learning" | "mastered";
 
+export interface DailyHighLowState {
+  date: string;
+  status: "in_progress" | "cashed_out" | "busted" | "exhausted";
+  streak: number;
+  awardedPoints: number;
+  currentTerm: string | null;
+  usedTerms: string[];
+}
+
 export interface PlayerSaveData {
   guestName: string;
   ownedWords: Record<string, OwnedWord>;
@@ -352,6 +361,7 @@ export interface PlayerSaveData {
   packPoints?: number;
   lastFreePackDate?: string | null;
   totalPacksOpened?: number;
+  dailyHighLow?: DailyHighLowState | null;
   recentTextHashes?: string[];
   tutorialDismissed?: boolean;
   fastDungeonMode?: boolean;
