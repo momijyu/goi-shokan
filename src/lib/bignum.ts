@@ -156,6 +156,18 @@ export function formatDefenseMetricNumber(raw: number): string {
   return Math.max(0, Math.floor(raw)).toLocaleString("ja-JP");
 }
 
+/**
+ * Replaces any embedded integer or scientific-notation token (e.g. `1.01e+24`)
+ * in an enemy intent label using unified defense metric formatting.
+ */
+export function formatEnemyIntentLabel(label: string, value: number): string {
+  const formatted = formatDefenseMetricNumber(value);
+  if (/\d[\d,.]*(?:[eE][+-]?\d+)?/.test(label)) {
+    return label.replace(/\d[\d,.]*(?:[eE][+-]?\d+)?/, formatted);
+  }
+  return `${label} ${formatted}`;
+}
+
 /** Formats `part / total` as a concise percentage string (0%〜100%, <1% for tiny positives). */
 export function formatPercentOfRemaining(part: number, total: number): string {
   if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0 || part <= 0) {

@@ -61,6 +61,7 @@ import { analyzeTextForPack, MINING_SAMPLE_TEXTS } from "@/lib/analyzer";
 import {
   formatCombatAlignedNumber,
   formatDefenseMetricNumber,
+  formatEnemyIntentLabel,
   formatDurationMs,
   formatIntegerWithCommas,
   formatJapaneseNumber,
@@ -69,6 +70,7 @@ import {
   measureElapsedMs,
 } from "@/lib/bignum";
 import {
+  calcIncomingDamageAgainstShield,
   chooseCardReward,
   chooseRelicReward,
   endPlayerTurn,
@@ -79,6 +81,8 @@ import {
   getEnemyCurrentIntent,
   getPostFloorEvent,
   getRelicLabels,
+  getTurnsUntilShieldShred,
+  isAttackEnemyIntent,
   isEnglishCardTerm,
   playCardFromHand,
   proceedNextBattleFloor,
@@ -87,6 +91,7 @@ import {
   resolveLibraryEvent,
   resolveLibraryQuizBonus,
   startNewRun,
+  type BattleLogEntry,
   type RandomDeckStyle,
   type RunState,
   type StartRunOptions,
@@ -244,7 +249,13 @@ function formatAttackPreviewLabel(
   return `${multi}HP -${formatCombatAlignedNumber(hpDamage, useSciScale)} (${pctText})`;
 }
 
-function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
+function RewardMeaningSlot({
+  word,
+  compact = false,
+}: {
+  word: WordMasterEntry;
+  compact?: boolean;
+}) {
   const pilotMeaning = getPilotRewardMeaning(word.term);
   const { def, ready } = useWordNetDefinition(
     word.term,
@@ -253,8 +264,18 @@ function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
   );
   const resolved = pilotMeaning ?? def;
   return (
-    <div className="flex min-h-[1.875rem] items-start border-l-2 border-[#8A7348]/70 bg-[#0B0A0E] px-2 py-1">
-      <p className="line-clamp-2 text-[11px] leading-snug">
+    <div
+      className={`flex items-start border-l-2 border-[#8A7348]/70 bg-[#0B0A0E] ${
+        compact ? "min-h-[1.125rem] px-1.5 py-0.5" : "min-h-[1.875rem] px-2 py-1"
+      }`}
+    >
+      <p
+        className={`${
+          compact
+            ? "line-clamp-1 text-[10px] leading-tight"
+            : "line-clamp-2 text-[11px] leading-snug"
+        }`}
+      >
         {resolved ? (
           <span className="font-medium text-[#F7EEDB]">{resolved}</span>
         ) : !ready ? (
@@ -264,6 +285,55 @@ function RewardMeaningSlot({ word }: { word: WordMasterEntry }) {
         )}
       </p>
     </div>
+  );
+}
+
+function BattleLogFeed({
+  entries,
+  legacyLogs,
+  isFastMode,
+  maxHeightClass = "max-h-72",
+}: {
+  entries?: BattleLogEntry[];
+  legacyLogs: string[];
+  isFastMode: boolean;
+  maxHeightClass?: string;
+}) {
+  const items: BattleLogEntry[] =
+    entries && entries.length > 0
+      ? entries
+      : legacyLogs.map((summary, idx) => ({ id: `leg_${idx}`, summary }));
+
+  if (items.length === 0) {
+    return <p className="mt-2 text-xs text-[#787166]">まだ履歴がありません。</p>;
+  }
+
+  return (
+    <ul
+      className={`mt-2 space-y-1.5 overflow-y-auto text-[11px] leading-snug text-[#B4ABA0] ${maxHeightClass}`}
+    >
+      {items.map((entry) => (
+        <li key={entry.id} className="border-b border-[#1E1A22] pb-1">
+          {entry.details && entry.details.length > 0 ? (
+            <details className="group" open={!isFastMode && entry.details.length <= 1 ? false : undefined}>
+              <summary className="flex cursor-pointer list-none items-start justify-between gap-1.5 hover:text-[#ECE6D8]">
+                <span className="min-w-0 flex-1">{entry.summary}</span>
+                <span className="shrink-0 border border-[#3A332A] bg-[#0B0A0E] px-1 py-0.2 font-mono text-[9.5px] text-[#A89262] group-open:border-[#8A7348] group-open:text-[#F4D06F]">
+                  内訳 {entry.details.length}
+                </span>
+              </summary>
+              <ul className="mt-1 space-y-0.5 border-l border-[#3A332A] pl-2 text-[10px] text-[#968E7E]">
+                {entry.details.map((detail, idx) => (
+                  <li key={idx}>{detail}</li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            <span>{entry.summary}</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -757,10 +827,9 @@ export default function DungeonPage() {
         isLethal,
       });
     } else if (out && (out.role === "guard" || out.didShield)) {
-      const fmt = formatJapaneseNumber(out.finalOutput);
       emitCombatFx({
         kind: "guard",
-        amountText: fmt.text,
+        amountText: formatDefenseMetricNumber(out.finalOutput),
         cardTerm: out.cardTerm,
         cardRank: playedCard?.rank,
         colorClass: "text-[#69A3D9]",
@@ -825,13 +894,16 @@ export default function DungeonPage() {
       return;
     }
 
-    if (prevIntent.type === "attack" || prevIntent.type === "heavy_attack") {
-      const dmgTaken = Math.max(0, prevIntent.value - run.playerShield);
+    if (isAttackEnemyIntent(prevIntent.type)) {
+      const dmgTaken = calcIncomingDamageAgainstShield(prevIntent, run.playerShield);
       if (dmgTaken > 0) {
-        const enemyShake: 0 | 1 | 2 | 3 = prevIntent.type === "heavy_attack" ? 2 : 1;
+        const enemyShake: 0 | 1 | 2 | 3 =
+          prevIntent.type === "heavy_attack" || prevIntent.type === "shield_shred"
+            ? 2
+            : 1;
         emitCombatFx({
           kind: "enemy_attack",
-          amountText: formatJapaneseNumber(dmgTaken).text,
+          amountText: formatDefenseMetricNumber(dmgTaken),
           colorClass: "text-[#F7B5AD]",
           shakeLevel: enemyShake,
           retriggers: 1,
@@ -1343,18 +1415,13 @@ export default function DungeonPage() {
   const intent = getEnemyCurrentIntent(run);
   const lastFmt = run.lastOutput ? formatJapaneseNumber(run.lastOutput.finalOutput) : null;
   const useSciScale = isScientificCombatScale(run);
-  const isIncomingAttack =
-    intent.type === "attack" || intent.type === "heavy_attack";
+  const isIncomingAttack = isAttackEnemyIntent(intent.type);
   const intentLabelText = isIncomingAttack
-    ? intent.label.replace(
-        /\d[\d,.]*/,
-        formatDefenseMetricNumber(intent.value)
-      )
+    ? formatEnemyIntentLabel(intent.label, intent.value)
     : intent.label;
-  const shieldShortfall = isIncomingAttack
-    ? Math.max(0, intent.value - run.playerShield)
-    : 0;
+  const shieldShortfall = calcIncomingDamageAgainstShield(intent, run.playerShield);
   const isLethalIncoming = isIncomingAttack && shieldShortfall >= run.playerHp;
+  const turnsUntilShieldShred = getTurnsUntilShieldShred(run);
   const enemyHpPct = Math.max(0, Math.min(100, (run.enemyHp / run.enemy.maxHp) * 100));
   const enemyHpPctLabel = formatPercentOfRemaining(run.enemyHp, run.enemy.maxHp);
   const playerHpPct = Math.max(0, Math.min(100, (run.playerHp / run.playerMaxHp) * 100));
@@ -1498,6 +1565,7 @@ export default function DungeonPage() {
                 {ATTR_META[selectedCard.attribute].roleHint}） ／ コスト：
                 {getEffectiveCardCost(run, selectedCard)}
               </p>
+              <RewardMeaningSlot word={selectedCard} />
               <p className="border-t border-[#2A241E] pt-1.5 text-[11px] leading-relaxed text-[#DCD4C2]">
                 スキル：{selectedCard.skillDesc}
               </p>
@@ -1821,6 +1889,11 @@ export default function DungeonPage() {
                   <div className="inline-flex flex-wrap items-center gap-1 border border-[#5C3530] bg-[#241212] px-1.5 py-0.5 font-mono text-[10px] text-[#E05A47]">
                     <AlertOctagon className="h-3 w-3 shrink-0" />
                     <span>次：{intentLabelText}</span>
+                    {intent.type === "shield_shred" && (
+                      <span className="border border-[#C93A2B] bg-[#381613] px-1 py-0.2 text-[9px] font-bold text-[#FFABA0]">
+                        盾65%破壊
+                      </span>
+                    )}
                     {isIncomingAttack && (
                       <span
                         className={
@@ -1837,6 +1910,11 @@ export default function DungeonPage() {
                       </span>
                     )}
                   </div>
+                  {turnsUntilShieldShred != null && turnsUntilShieldShred >= 2 && (
+                    <span className="border border-[#9A4236] bg-[#261210] px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#FFABA0]">
+                      あと{turnsUntilShieldShred - 1}Tで盾破壊撃
+                    </span>
+                  )}
                   <span
                     style={{ color: ATTR_META[run.enemy.attribute].color }}
                     className="font-mono text-[10px]"
@@ -1913,7 +1991,7 @@ export default function DungeonPage() {
                         </span>
                         <span className={`shrink-0 font-pixel text-sm font-bold ${lastFmt.colorClass}`}>
                           {run.lastOutput.role === "guard" || run.lastOutput.didShield
-                            ? `盾 +${lastFmt.text}`
+                            ? `盾 +${formatDefenseMetricNumber(run.lastOutput.finalOutput)}`
                             : run.lastOutput.role === "attack" || run.lastOutput.didDamage
                               ? `${lastFmt.text} DMG`
                               : `倍率 ×${formatCombatAlignedNumber(run.battleMult, useSciScale)}`}
@@ -1963,6 +2041,11 @@ export default function DungeonPage() {
                 <div className="mb-2 flex flex-wrap items-center justify-center gap-1.5 border border-[#5C3530] bg-[#241212] px-3 py-1 font-mono text-xs text-[#E05A47]">
                   <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
                   <span>次ターン予告：{intentLabelText}</span>
+                  {intent.type === "shield_shred" && (
+                    <span className="border border-[#C93A2B] bg-[#381613] px-1.5 py-0.5 text-[10px] font-bold text-[#FFABA0]">
+                      盾65%破壊後に攻撃
+                    </span>
+                  )}
                   {isIncomingAttack && (
                     <span
                       className={
@@ -1979,6 +2062,11 @@ export default function DungeonPage() {
                     </span>
                   )}
                 </div>
+                {turnsUntilShieldShred != null && turnsUntilShieldShred >= 2 && (
+                  <div className="mb-2 border border-[#9A4236] bg-[#261210] px-2.5 py-1 font-mono text-[10.5px] font-bold text-[#FFABA0]">
+                    警戒：あと{turnsUntilShieldShred - 1}ターン後に盾65%破壊撃（今の倍率で倒すか、もう1ターン積むか）
+                  </div>
+                )}
 
                 {/* Pixel Sprite */}
                 <div className="my-2">
@@ -2057,7 +2145,7 @@ export default function DungeonPage() {
                         className={`font-pixel text-2xl font-bold tracking-wider ${lastFmt.colorClass}`}
                       >
                         {run.lastOutput.role === "guard" || run.lastOutput.didShield
-                          ? `盾 +${lastFmt.text}`
+                          ? `盾 +${formatDefenseMetricNumber(run.lastOutput.finalOutput)}`
                           : run.lastOutput.role === "attack" || run.lastOutput.didDamage
                             ? `${lastFmt.text} DMG`
                             : `倍率 ×${formatJapaneseNumber(run.battleMult).text}`}
@@ -2314,6 +2402,7 @@ export default function DungeonPage() {
                           </button>
                         </div>
                       </div>
+                      <RewardMeaningSlot word={selectedCard} compact />
                       <p className="line-clamp-2 text-[10px] leading-snug text-[#CFC8B8]">
                         {preview ?? selectedCard.skillDesc}
                       </p>
@@ -2326,14 +2415,38 @@ export default function DungeonPage() {
                 )}
               </div>
 
-              {/* 3 Command Buttons */}
+              {/* 3 Command Buttons + Action-Proximity Forecast */}
               {(() => {
                 const commandPreview =
                   selectedCard && run.phase === "battle" && !pendingVictoryRun && !isChokerCapped
                     ? getCommandOutputPreview(run, selectedCard)
                     : null;
+                const selectedCost = selectedCard ? getEffectiveCardCost(run, selectedCard) : 0;
                 return (
-                  <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
+                  <div className="space-y-1.5">
+                    {selectedCard && commandPreview && (
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-[#3A332A] bg-[#100E14] px-2.5 py-1 font-mono text-[10px] lg:text-[11px]">
+                        <span className="font-bold text-[#F4D06F]">
+                          選択中：{selectedCard.term}（消費 {selectedCost} / 残 {run.energy}）
+                        </span>
+                        <span
+                          className={
+                            isLethalIncoming
+                              ? "font-bold text-[#FF6B6B]"
+                              : shieldShortfall > 0
+                                ? "text-[#F4D06F]"
+                                : "text-[#7AC7A2]"
+                          }
+                        >
+                          {isIncomingAttack
+                            ? shieldShortfall > 0
+                              ? `現在 被ダメ予測：${formatDefenseMetricNumber(shieldShortfall)}${isLethalIncoming ? "（致死）" : ""}`
+                              : "現在 被ダメ予測：0（防ぎ切れる）"
+                            : `現在倍率：×${formatCombatAlignedNumber(run.battleMult, useSciScale)}`}
+                        </span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
                     {(
                       [
                         {
@@ -2360,7 +2473,7 @@ export default function DungeonPage() {
                       ] as const
                     ).map((cmd) => {
                       const Icon = cmd.icon;
-                      const cost = selectedCard ? getEffectiveCardCost(run, selectedCard) : 0;
+                      const cost = selectedCost;
                       const guardLocked =
                         cmd.role === "guard" && run.relicIds.includes("black_pact_solo");
                       const affordable =
@@ -2384,6 +2497,8 @@ export default function DungeonPage() {
                             : null;
 
                       let previewText: string | null = null;
+                      let postDamageVal: number | null = null;
+                      let postDamageLethal = false;
                       let isLethalPreview = false;
                       if (commandPreview && selectedCard) {
                         if (cmd.role === "attack") {
@@ -2395,6 +2510,8 @@ export default function DungeonPage() {
                             useSciScale
                           );
                           isLethalPreview = commandPreview.attackLethal;
+                          postDamageVal = commandPreview.attackPostProjectedDamage;
+                          postDamageLethal = commandPreview.attackPostLethal;
                         } else if (cmd.role === "guard") {
                           if (guardLocked) {
                             previewText = "封印中";
@@ -2404,6 +2521,8 @@ export default function DungeonPage() {
                                 ? `${commandPreview.guardRetriggers}連 `
                                 : "";
                             previewText = `${multi}盾 +${formatDefenseMetricNumber(commandPreview.guardShield)}`;
+                            postDamageVal = commandPreview.guardPostProjectedDamage;
+                            postDamageLethal = commandPreview.guardPostLethal;
                           }
                         } else if (commandPreview.skillDamage > 0) {
                           previewText = formatAttackPreviewLabel(
@@ -2415,14 +2534,20 @@ export default function DungeonPage() {
                           );
                           isLethalPreview =
                             commandPreview.skillHpDamage >= run.enemyHp;
+                          postDamageVal = commandPreview.skillPostProjectedDamage;
+                          postDamageLethal = commandPreview.skillPostLethal;
                         } else if (commandPreview.skillShield > 0) {
                           const multi =
                             commandPreview.skillRetriggers > 1
                               ? `${commandPreview.skillRetriggers}連 `
                               : "";
                           previewText = `${multi}盾 +${formatDefenseMetricNumber(commandPreview.skillShield)}`;
+                          postDamageVal = commandPreview.skillPostProjectedDamage;
+                          postDamageLethal = commandPreview.skillPostLethal;
                         } else {
                           previewText = SKILL_META[selectedCard.skillType].shortTag;
+                          postDamageVal = commandPreview.skillPostProjectedDamage;
+                          postDamageLethal = commandPreview.skillPostLethal;
                         }
                       }
 
@@ -2456,15 +2581,15 @@ export default function DungeonPage() {
                             )}
                           </div>
                           {previewText && (
-                            <div className="flex items-center gap-1 font-mono text-[10px] leading-none lg:text-[11px]">
+                            <div className="flex max-w-full items-center gap-1 px-1 font-mono text-[10px] leading-none lg:text-[11px]">
                               <span
-                                className={
+                                className={`truncate ${
                                   affordable
                                     ? isLethalPreview
                                       ? "font-extrabold text-[#F5D76E]"
                                       : "font-bold opacity-90"
                                     : "text-[#6E675C]"
-                                }
+                                }`}
                               >
                                 {previewText}
                               </span>
@@ -2475,9 +2600,25 @@ export default function DungeonPage() {
                               )}
                             </div>
                           )}
+                          {isIncomingAttack && postDamageVal !== null && !isLethalPreview && (
+                            <div
+                              className={`max-w-full truncate px-1 font-mono text-[9px] leading-none ${
+                                postDamageLethal
+                                  ? "font-bold text-[#FF8A8A]"
+                                  : postDamageVal === 0
+                                    ? "font-bold text-[#7AC7A2]"
+                                    : "text-[#CFC8B8]"
+                              }`}
+                            >
+                              {postDamageVal === 0
+                                ? "後被ダメ 0"
+                                : `後被ダメ ${formatDefenseMetricNumber(postDamageVal)}${postDamageLethal ? "(致死)" : ""}`}
+                            </div>
+                          )}
                         </button>
                       );
                     })}
+                    </div>
                   </div>
                 );
               })()}
@@ -2648,7 +2789,7 @@ export default function DungeonPage() {
                       ? "全語彙プールからのランダム抽選（未所持カードは今回限りのお試し）。"
                       : run.runMode === "impromptu"
                         ? "入力した文章から生まれた語彙（＋強化コピー／今回限りのお試し）が出現。"
-                        : "マイ辞書からの抽選＋時折「お試し」高レアカードが出現します。"}
+                        : "マイ辞書からの候補2枚＋未所持の語彙1枚（見送っても図鑑に残ります）。"}
                 </p>
               </div>
 
@@ -3706,13 +3847,12 @@ export default function DungeonPage() {
           <span className="block border-b border-[#2A241E] pb-1.5 font-mono text-[11px] font-bold text-[#8A7348]">
             戦闘履歴
           </span>
-          <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto text-[11px] leading-snug text-[#B4ABA0]">
-            {run.logs.map((line, i) => (
-              <li key={i} className="border-b border-[#1E1A22] pb-1">
-                {line}
-              </li>
-            ))}
-          </ul>
+          <BattleLogFeed
+            entries={run.logEntries}
+            legacyLogs={run.logs}
+            isFastMode={isFastMode}
+            maxHeightClass="max-h-72"
+          />
         </div>
       </aside>
 
@@ -3844,17 +3984,12 @@ export default function DungeonPage() {
               <span className="mb-2 block border-b border-[#2A241E] pb-1.5 font-mono text-[11px] font-bold text-[#8A7348]">
                 戦闘履歴
               </span>
-              {run.logs.length === 0 ? (
-                <p className="text-xs text-[#787166]">まだ履歴がありません。</p>
-              ) : (
-                <ul className="max-h-56 space-y-1.5 overflow-y-auto text-[11px] leading-snug text-[#B4ABA0]">
-                  {run.logs.map((line, i) => (
-                    <li key={i} className="border-b border-[#1E1A22] pb-1">
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <BattleLogFeed
+                entries={run.logEntries}
+                legacyLogs={run.logs}
+                isFastMode={isFastMode}
+                maxHeightClass="max-h-56"
+              />
             </div>
           </div>
         </DialogContent>

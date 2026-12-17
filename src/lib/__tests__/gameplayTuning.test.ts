@@ -1,22 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateEndlessEnemy } from "../../data/enemies";
+import { generateEndlessEnemy, getStageDef } from "../../data/enemies";
 import { getWordMaster } from "../../data/words";
 import {
   formatCombatAlignedNumber,
   formatDefenseMetricNumber,
+  formatEnemyIntentLabel,
   formatDurationMs,
   formatIntegerWithCommas,
   formatPercentOfRemaining,
 } from "../bignum";
 import {
   buildCardRewardsFromSave,
+  calcIncomingDamageAgainstShield,
   chooseCardReward,
   chooseRelicReward,
   computeEnemyDefenseMult,
+  endPlayerTurn,
   evaluateDeckBalance,
   getCommandOutputPreview,
+  getEnemyCurrentIntent,
   getRepeatableRelicStepMultiplier,
+  getTurnsUntilShieldShred,
   playCardFromHand,
   resolveLibraryQuizBonus,
   startNewRun,
@@ -305,6 +310,140 @@ test("singing_chalice grants flat +15 maxHP on reward skip instead of compoundin
   const afterSkip = chooseCardReward(chaliceRewardRun, null);
   assert.equal(afterSkip.playerMaxHp, 1015);
   assert.equal(afterSkip.permanentMultBonus, 1.22);
+});
+
+test("formatEnemyIntentLabel prevents double scientific suffix like 1.01e24e+24 (#90)", () => {
+  assert.equal(formatEnemyIntentLabel("深淵撃 1.01e+24", 1.01e24), "深淵撃 1.01e24");
+  assert.equal(formatEnemyIntentLabel("強襲 42", 1.01e24), "強襲 1.01e24");
+  assert.equal(formatEnemyIntentLabel("攻撃 1,234", 4208298), "攻撃 4,208,298");
+
+  const save = makeTestSave(["思う", "守る", "盾", "剣", "光", "言葉"], "思う");
+  const run = startNewRun(save, "stage_1", false);
+  const giantAtkRun = {
+    ...run,
+    enemy: generateEndlessEnemy(10, 50000, () => 0.1),
+    enemyAtkBonus: 1.01e24,
+  };
+  const intent = getEnemyCurrentIntent(giantAtkRun);
+  assert.ok(!intent.label.includes("e+24e") && !intent.label.includes("e24e+24"));
+  assert.ok(intent.label.includes("1.01e24"));
+});
+
+test("getCommandOutputPreview calculates post-action projected incoming damage (#91)", () => {
+  const save = makeTestSave(["盾", "剣", "思う", "守る", "光", "言葉"], "盾");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const shieldCard = baseRun.hand.find((c) => c.term === "盾") ?? baseRun.hand[0];
+  const testRun = {
+    ...baseRun,
+    energy: 5,
+    playerHp: 50,
+    playerMaxHp: 100,
+    playerShield: 0,
+    enemy: {
+      ...baseRun.enemy,
+      maxHp: 5000,
+      pattern: [{ type: "attack" as const, value: 40, label: "強撃 40" }],
+    },
+    enemyHp: 5000,
+    enemyIntentIdx: 0,
+  };
+
+  const preview = getCommandOutputPreview(testRun, shieldCard);
+  assert.ok(preview.guardShield > 0);
+  assert.equal(
+    preview.guardPostProjectedDamage,
+    Math.max(0, 40 - preview.guardShield)
+  );
+  assert.ok(preview.guardPostProjectedDamage < 40);
+});
+
+test("buildCardRewardsFromSave also guarantees 1 unowned trial card on normal non-boss floors (#93)", () => {
+  const save = makeTestSave(["思う", "守る", "盾", "剣", "光", "言葉"], "思う");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const normalFloorRun = {
+    ...baseRun,
+    floor: 2,
+    enemy: { ...baseRun.enemy, isBoss: false },
+  };
+  const withRewards = buildCardRewardsFromSave(normalFloorRun, save);
+  assert.equal(withRewards.cardChoices.length, 3);
+  const trialChoice = withRewards.cardChoices.find((c) => c.isTemporaryTrial);
+  assert.ok(trialChoice, "Normal battle reward should include an unowned trial slot");
+  assert.equal(save.ownedWords[trialChoice.term], undefined);
+});
+
+test("logic_shield_core caps battleGuardMult scaling at 4.5 and shield_shred telegraphs & breaks 65% shield (#94)", () => {
+  const save = makeTestSave(["盾", "守る", "思う", "剣", "光", "言葉"], "盾");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const card = baseRun.hand[0];
+  let cur = {
+    ...baseRun,
+    energy: 30,
+    relicIds: ["logic_shield_core"],
+    battleGuardMult: 3.8,
+  };
+  for (let i = 0; i < 4; i++) {
+    const copy = { ...card, instanceId: `guard_test_${i}` };
+    cur = playCardFromHand(
+      { ...cur, hand: [copy] },
+      copy.instanceId,
+      "guard"
+    );
+  }
+  assert.equal(cur.battleGuardMult, 4.5);
+  assert.ok(cur.battleMult > 2.5);
+
+  // Stage 2 elite golem_jargon uses shield_shred in a 3-turn countdown cycle
+  const stage2 = getStageDef("stage_2");
+  const golem = stage2.enemies.find((e) => e.id === "golem_jargon")!;
+  assert.ok(golem.pattern.some((p) => p.type === "shield_shred"));
+
+  const shredRun = {
+    ...baseRun,
+    enemy: golem,
+    enemyHp: golem.maxHp,
+    enemyIntentIdx: 0,
+    playerHp: 100,
+    playerMaxHp: 100,
+    playerShield: 100,
+  };
+  assert.equal(getTurnsUntilShieldShred(shredRun), 3);
+
+  const imminentRun = { ...shredRun, enemyIntentIdx: 2 };
+  assert.equal(getTurnsUntilShieldShred(imminentRun), 1);
+  const shredIntent = getEnemyCurrentIntent(imminentRun);
+  assert.equal(shredIntent.type, "shield_shred");
+  // 100 shield -> 65% shredded (remaining 35) vs 24 atk => 0 HP damage
+  assert.equal(calcIncomingDamageAgainstShield(shredIntent, 100), 0);
+  // vs 50 shield -> 65% shredded = 32 lost, remaining 18 vs 24 atk => 6 HP damage
+  assert.equal(calcIncomingDamageAgainstShield(shredIntent, 50), 6);
+
+  const afterTurn = endPlayerTurn({ ...imminentRun, playerShield: 50 });
+  assert.equal(afterTurn.playerHp, 94);
+});
+
+test("playCardFromHand produces concise 1-line summary and expandable details on retriggers (#95)", () => {
+  const save = makeTestSave(["森羅万象", "盾", "思う", "守る", "光", "言葉"], "森羅万象");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const card = { ...getWordMaster("森羅万象")!, instanceId: "shinra_1", plusLevel: 0 };
+  const retriggerRun = {
+    ...baseRun,
+    energy: 10,
+    nextCardRetrigger: 1,
+    relicIds: ["tengen_equation"],
+    totalCardsPlayedInRun: 7, // next play triggers tengen_equation on 8th card
+    hand: [card],
+  };
+  const next = playCardFromHand(retriggerRun, card.instanceId, "skill");
+  const topEntry = next.logEntries?.[0];
+  assert.ok(topEntry);
+  assert.ok(topEntry.summary.includes("森羅万象") && topEntry.summary.includes("×2回"));
+  assert.ok(topEntry.summary.includes("戦闘倍率"));
+  assert.ok(
+    topEntry.details &&
+      topEntry.details.some((d) => d.includes("連続発動：2回")) &&
+      topEntry.details.some((d) => d.includes("天元の方程式"))
+  );
 });
 
 test("calcRunPackPointReward scales uncapped by floor*10 plus 100 clear bonus (300F = 3100pt)", () => {
