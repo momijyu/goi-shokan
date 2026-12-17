@@ -5,6 +5,7 @@ import { getWordMaster } from "../../data/words";
 import {
   formatCombatAlignedNumber,
   formatDefenseMetricNumber,
+  formatDurationMs,
   formatIntegerWithCommas,
   formatPercentOfRemaining,
 } from "../bignum";
@@ -295,4 +296,46 @@ test("singing_chalice grants flat +15 maxHP on reward skip instead of compoundin
   const afterSkip = chooseCardReward(chaliceRewardRun, null);
   assert.equal(afterSkip.playerMaxHp, 1015);
   assert.equal(afterSkip.permanentMultBonus, 1.22);
+});
+
+test("firstInfFloor and firstInfElapsedMs lock on the first Infinity hit and formatDurationMs formats times", () => {
+  assert.equal(formatDurationMs(12_340), "12.3秒");
+  assert.equal(formatDurationMs(252_000), "4分12秒");
+  assert.equal(formatDurationMs(3_785_000), "1時間03分05秒");
+  assert.equal(formatDurationMs(null), "--");
+
+  const save = makeTestSave(["剣", "盾", "思う", "守る", "光", "言葉"], "剣");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const card = baseRun.hand[0];
+  const floor11Run = {
+    ...baseRun,
+    floor: 11,
+    startedAtMs: Date.now() - 185_000,
+    battleMult: 1e308,
+    energy: 10,
+    enemyHp: 1e308,
+    enemyShield: 0,
+  };
+  const afterFirstInf = playCardFromHand(floor11Run, card.instanceId, "attack");
+  assert.equal(afterFirstInf.maxDamageDealt, Infinity);
+  assert.equal(afterFirstInf.firstInfFloor, 11);
+  assert.ok(
+    afterFirstInf.firstInfElapsedMs != null &&
+      afterFirstInf.firstInfElapsedMs >= 180_000
+  );
+
+  // Reaching deeper floor and hitting Infinity again does NOT overwrite firstInfFloor
+  const card2 = afterFirstInf.hand[0] ?? { ...card, instanceId: "copy_2" };
+  const floor17Run = {
+    ...afterFirstInf,
+    floor: 17,
+    phase: "battle" as const,
+    hand: [card2],
+    enemyHp: 1e308,
+    energy: 10,
+    battleMult: 1e308,
+  };
+  const afterLaterInf = playCardFromHand(floor17Run, card2.instanceId, "attack");
+  assert.equal(afterLaterInf.firstInfFloor, 11);
+  assert.equal(afterLaterInf.firstInfElapsedMs, afterFirstInf.firstInfElapsedMs);
 });

@@ -1,3 +1,117 @@
+export type RankingLeaderboardMode = "shallowest_inf" | "fastest_inf";
+
+export interface ComparableRankingRecord {
+  maxDamage: number;
+  reachedFloor: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
+  cleared?: boolean;
+  createdAt?: string;
+}
+
+export function isInfDamage(maxDamage: number): boolean {
+  return !Number.isFinite(maxDamage) && maxDamage > 0;
+}
+
+function toTimestampAsc(createdAt?: string): number {
+  if (!createdAt) return Number.MAX_SAFE_INTEGER;
+  const parsed = Date.parse(createdAt);
+  return Number.isNaN(parsed) ? Number.MAX_SAFE_INTEGER : parsed;
+}
+
+/**
+ * Shallowest-Inf leaderboard order:
+ * 1) Max damage descending (Inf > finite)
+ * 2) Among Inf runs: firstInfFloor ascending (11F beats 17F)
+ * 3) Same firstInfFloor: firstInfElapsedMs ascending (shorter time beats longer)
+ * 4) Tie-breakers: cleared, reachedFloor (finite only), createdAt ascending
+ */
+export function compareShallowestInfRankings(
+  a: ComparableRankingRecord,
+  b: ComparableRankingRecord
+): number {
+  const aInf = isInfDamage(a.maxDamage);
+  const bInf = isInfDamage(b.maxDamage);
+  if (aInf !== bInf) return aInf ? -1 : 1;
+
+  if (!aInf && !bInf) {
+    if (a.maxDamage !== b.maxDamage) return b.maxDamage - a.maxDamage;
+    if (a.reachedFloor !== b.reachedFloor) return b.reachedFloor - a.reachedFloor;
+  } else {
+    const aFloor =
+      typeof a.firstInfFloor === "number" && Number.isFinite(a.firstInfFloor)
+        ? a.firstInfFloor
+        : Number.MAX_SAFE_INTEGER;
+    const bFloor =
+      typeof b.firstInfFloor === "number" && Number.isFinite(b.firstInfFloor)
+        ? b.firstInfFloor
+        : Number.MAX_SAFE_INTEGER;
+    if (aFloor !== bFloor) return aFloor - bFloor;
+
+    const aElapsed =
+      typeof a.firstInfElapsedMs === "number" && Number.isFinite(a.firstInfElapsedMs)
+        ? a.firstInfElapsedMs
+        : Number.MAX_SAFE_INTEGER;
+    const bElapsed =
+      typeof b.firstInfElapsedMs === "number" && Number.isFinite(b.firstInfElapsedMs)
+        ? b.firstInfElapsedMs
+        : Number.MAX_SAFE_INTEGER;
+    if (aElapsed !== bElapsed) return aElapsed - bElapsed;
+  }
+
+  if (Boolean(a.cleared) !== Boolean(b.cleared)) {
+    return a.cleared ? -1 : 1;
+  }
+  return toTimestampAsc(a.createdAt) - toTimestampAsc(b.createdAt);
+}
+
+/**
+ * Fastest-Inf RTA leaderboard order:
+ * 1) Inf runs first
+ * 2) firstInfElapsedMs ascending
+ * 3) Tie-breakers: firstInfFloor ascending, createdAt ascending
+ */
+export function compareFastestInfRankings(
+  a: ComparableRankingRecord,
+  b: ComparableRankingRecord
+): number {
+  const aInf = isInfDamage(a.maxDamage);
+  const bInf = isInfDamage(b.maxDamage);
+  if (aInf !== bInf) return aInf ? -1 : 1;
+
+  const aElapsed =
+    typeof a.firstInfElapsedMs === "number" && Number.isFinite(a.firstInfElapsedMs)
+      ? a.firstInfElapsedMs
+      : Number.MAX_SAFE_INTEGER;
+  const bElapsed =
+    typeof b.firstInfElapsedMs === "number" && Number.isFinite(b.firstInfElapsedMs)
+      ? b.firstInfElapsedMs
+      : Number.MAX_SAFE_INTEGER;
+  if (aElapsed !== bElapsed) return aElapsed - bElapsed;
+
+  const aFloor =
+    typeof a.firstInfFloor === "number" && Number.isFinite(a.firstInfFloor)
+      ? a.firstInfFloor
+      : Number.MAX_SAFE_INTEGER;
+  const bFloor =
+    typeof b.firstInfFloor === "number" && Number.isFinite(b.firstInfFloor)
+      ? b.firstInfFloor
+      : Number.MAX_SAFE_INTEGER;
+  if (aFloor !== bFloor) return aFloor - bFloor;
+
+  return toTimestampAsc(a.createdAt) - toTimestampAsc(b.createdAt);
+}
+
+export function compareRankingsByMode(
+  a: ComparableRankingRecord,
+  b: ComparableRankingRecord,
+  mode: RankingLeaderboardMode = "shallowest_inf"
+): number {
+  return mode === "fastest_inf"
+    ? compareFastestInfRankings(a, b)
+    : compareShallowestInfRankings(a, b);
+}
+
 export interface SanitizedRunHistory {
   id: string;
   stageId: string;
@@ -7,6 +121,9 @@ export interface SanitizedRunHistory {
   cleared: boolean;
   reachedFloor: number;
   maxDamage: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
+  elapsedMs?: number | null;
   relicIds: string[];
   createdAt: string;
 }
@@ -45,6 +162,8 @@ export interface RankingValidationInput {
   cleared: boolean;
   reachedFloor: number;
   maxDamage: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
   relicIds: string[];
   gameVersion?: string;
 }
@@ -139,6 +258,52 @@ export function validateRunConsistency(
     return { ok: false, code: "invalid_damage", message: "最大ダメージが不正です。" };
   }
 
+  const isInf = isInfDamage(input.maxDamage);
+  if (input.firstInfFloor != null) {
+    if (!isInf) {
+      return {
+        ok: false,
+        code: "unexpected_first_inf_floor",
+        message: "Inf未到達ランに初Inf階層が設定されています。",
+      };
+    }
+    if (
+      typeof input.firstInfFloor !== "number" ||
+      !Number.isFinite(input.firstInfFloor) ||
+      !Number.isInteger(input.firstInfFloor) ||
+      input.firstInfFloor < 1 ||
+      input.firstInfFloor > input.reachedFloor
+    ) {
+      return {
+        ok: false,
+        code: "invalid_first_inf_floor",
+        message: "初Inf到達階層が不正です。",
+      };
+    }
+  }
+  if (input.firstInfElapsedMs != null) {
+    if (!isInf) {
+      return {
+        ok: false,
+        code: "unexpected_first_inf_elapsed",
+        message: "Inf未到達ランに初Inf経過時間が設定されています。",
+      };
+    }
+    if (
+      typeof input.firstInfElapsedMs !== "number" ||
+      !Number.isFinite(input.firstInfElapsedMs) ||
+      !Number.isInteger(input.firstInfElapsedMs) ||
+      input.firstInfElapsedMs < 0 ||
+      input.firstInfElapsedMs > 86_400_000
+    ) {
+      return {
+        ok: false,
+        code: "invalid_first_inf_elapsed",
+        message: "初Inf到達時間が不正です。",
+      };
+    }
+  }
+
   if (input.isDaily) {
     if (!input.dailyDate || !DATE_KEY_REGEX.test(input.dailyDate)) {
       return {
@@ -204,17 +369,21 @@ export function validateRunConsistency(
 export function detectSuspiciousRun(
   input: Pick<
     RankingValidationInput,
-    "reachedFloor" | "maxDamage" | "relicIds" | "cleared"
+    "reachedFloor" | "maxDamage" | "firstInfFloor" | "relicIds" | "cleared"
   >,
   proof?: RunProofSummary
 ): { isFlagged: boolean; reasons: string[] } {
   const reasons: string[] = [];
-  const isInf = !Number.isFinite(input.maxDamage) && input.maxDamage > 0;
+  const isInf = isInfDamage(input.maxDamage);
   const relicCount = Array.isArray(input.relicIds) ? input.relicIds.length : 0;
+  const infCheckFloor =
+    input.firstInfFloor != null
+      ? Math.min(input.reachedFloor, input.firstInfFloor)
+      : input.reachedFloor;
 
-  if ((isInf || input.maxDamage >= 1e30) && input.reachedFloor <= 2 && relicCount === 0) {
+  if ((isInf || input.maxDamage >= 1e30) && infCheckFloor <= 2 && relicCount === 0) {
     reasons.push("low_floor_extreme_damage");
-  } else if (isInf && input.reachedFloor < 7 && relicCount <= 1) {
+  } else if (isInf && infCheckFloor < 7 && relicCount <= 1) {
     reasons.push("early_infinity_damage");
   }
 
@@ -296,6 +465,32 @@ export function sanitizeRunHistoryEntry(
         ? raw.createdAt.slice(0, 10)
         : null;
 
+  const maxDamage = Number.isFinite(raw.maxDamage) ? Math.floor(raw.maxDamage) : Infinity;
+  const isInf = isInfDamage(maxDamage);
+  const firstInfFloor =
+    isInf &&
+    typeof raw.firstInfFloor === "number" &&
+    Number.isFinite(raw.firstInfFloor) &&
+    raw.firstInfFloor >= 1 &&
+    Math.floor(raw.firstInfFloor) <= reachedFloor
+      ? Math.floor(raw.firstInfFloor)
+      : null;
+  const firstInfElapsedMs =
+    isInf &&
+    typeof raw.firstInfElapsedMs === "number" &&
+    Number.isFinite(raw.firstInfElapsedMs) &&
+    raw.firstInfElapsedMs >= 0 &&
+    raw.firstInfElapsedMs <= 86_400_000
+      ? Math.floor(raw.firstInfElapsedMs)
+      : null;
+  const elapsedMs =
+    typeof raw.elapsedMs === "number" &&
+    Number.isFinite(raw.elapsedMs) &&
+    raw.elapsedMs >= 0 &&
+    raw.elapsedMs <= 86_400_000
+      ? Math.floor(raw.elapsedMs)
+      : null;
+
   return {
     id: raw.id.trim(),
     stageId: raw.stageId,
@@ -307,7 +502,10 @@ export function sanitizeRunHistoryEntry(
     dailyDate,
     cleared,
     reachedFloor,
-    maxDamage: Number.isFinite(raw.maxDamage) ? Math.floor(raw.maxDamage) : Infinity,
+    maxDamage,
+    firstInfFloor,
+    firstInfElapsedMs,
+    elapsedMs,
     relicIds: relicCheck.valid,
     createdAt:
       typeof raw.createdAt === "string" && !Number.isNaN(Date.parse(raw.createdAt))

@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
+  compareFastestInfRankings,
+  compareShallowestInfRankings,
   detectSuspiciousRun,
   sanitizeRelicIds,
   sanitizeRunHistoryEntry,
@@ -301,4 +303,127 @@ test("STAGE_MIN_CLEAR_FLOORS and SQL anti-cheat migration stay in sync with enem
       `Missing relic ID '${relicId}' in migration_issue_35_anti_cheat.sql`
     );
   }
+});
+
+test("shallowest_inf and fastest_inf ranking comparators and validation enforce new Inf rules", () => {
+  const catalog = makeCatalog();
+  const inf11Slow = {
+    maxDamage: Infinity,
+    reachedFloor: 15,
+    firstInfFloor: 11,
+    firstInfElapsedMs: 420_000,
+    cleared: true,
+    createdAt: "2026-12-12T00:00:00.000Z",
+  };
+  const inf11Fast = {
+    maxDamage: Infinity,
+    reachedFloor: 11,
+    firstInfFloor: 11,
+    firstInfElapsedMs: 240_000,
+    cleared: true,
+    createdAt: "2026-12-12T01:00:00.000Z",
+  };
+  const inf17Faster = {
+    maxDamage: Infinity,
+    reachedFloor: 30,
+    firstInfFloor: 17,
+    firstInfElapsedMs: 150_000,
+    cleared: true,
+    createdAt: "2026-12-12T02:00:00.000Z",
+  };
+  const infLegacy = {
+    maxDamage: Infinity,
+    reachedFloor: 10,
+    firstInfFloor: null,
+    firstInfElapsedMs: null,
+    cleared: true,
+    createdAt: "2026-12-11T00:00:00.000Z",
+  };
+  const finiteHigh = {
+    maxDamage: 1e120,
+    reachedFloor: 80,
+    firstInfFloor: null,
+    firstInfElapsedMs: null,
+    cleared: true,
+    createdAt: "2026-12-12T00:00:00.000Z",
+  };
+
+  // Shallowest Inf: Inf > finite, 11F beats 17F, same 11F picks shorter time, recorded beats legacy null
+  const shallowestSorted = [
+    finiteHigh,
+    infLegacy,
+    inf17Faster,
+    inf11Slow,
+    inf11Fast,
+  ].sort(compareShallowestInfRankings);
+  assert.deepEqual(
+    shallowestSorted,
+    [inf11Fast, inf11Slow, inf17Faster, infLegacy, finiteHigh]
+  );
+
+  // Fastest Inf: pure elapsed time ascending regardless of firstInfFloor
+  const fastestSorted = [inf11Slow, inf17Faster, inf11Fast, infLegacy].sort(
+    compareFastestInfRankings
+  );
+  assert.deepEqual(fastestSorted, [inf17Faster, inf11Fast, inf11Slow, infLegacy]);
+
+  const badFloorOrder = validateRunConsistency(
+    {
+      runId: "run_inf_bad_floor",
+      playerName: "A",
+      stageId: "stage_1",
+      stageName: "第一層",
+      isDaily: false,
+      cleared: true,
+      reachedFloor: 10,
+      maxDamage: Infinity,
+      firstInfFloor: 12,
+      relicIds: ["yamabiko", "tengen_equation"],
+    },
+    catalog
+  );
+  assert.equal(badFloorOrder.ok, false);
+  if (!badFloorOrder.ok) assert.equal(badFloorOrder.code, "invalid_first_inf_floor");
+
+  const unexpectedInfOnFinite = validateRunConsistency(
+    {
+      runId: "run_finite_with_inf_floor",
+      playerName: "A",
+      stageId: "stage_1",
+      stageName: "第一層",
+      isDaily: false,
+      cleared: true,
+      reachedFloor: 10,
+      maxDamage: 50000,
+      firstInfFloor: 8,
+      relicIds: ["yamabiko"],
+    },
+    catalog
+  );
+  assert.equal(unexpectedInfOnFinite.ok, false);
+  if (!unexpectedInfOnFinite.ok) {
+    assert.equal(unexpectedInfOnFinite.code, "unexpected_first_inf_floor");
+  }
+
+  const sanitizedInf = sanitizeRunHistoryEntry(
+    {
+      id: "run_inf_clean",
+      stageId: "stage_1",
+      stageName: "第一層",
+      isDaily: false,
+      cleared: true,
+      reachedFloor: 20,
+      maxDamage: Infinity,
+      firstInfFloor: 11,
+      firstInfElapsedMs: 245000,
+      elapsedMs: 500000,
+      relicIds: ["yamabiko"],
+      createdAt: "2026-12-12T00:00:00.000Z",
+    },
+    catalog
+  );
+  assert.ok(sanitizedInf);
+  assert.equal(sanitizedInf.firstInfFloor, 11);
+  assert.equal(sanitizedInf.firstInfElapsedMs, 245000);
+  assert.equal(sanitizedInf.elapsedMs, 500000);
 });

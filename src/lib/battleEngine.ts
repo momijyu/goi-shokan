@@ -194,6 +194,9 @@ export interface RunState {
   libraryActionsRemaining: number;
 
   // Logs & Stats
+  startedAtMs?: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
   lastOutput: OutputBreakdown | null;
   maxDamageDealt: number;
   encounteredEnemyIds: string[];
@@ -704,6 +707,9 @@ export function startNewRun(
     covenantOfferedBlack: null,
     covenantOfferedWhite: null,
     libraryActionsRemaining: 0,
+    startedAtMs: Date.now(),
+    firstInfFloor: null,
+    firstInfElapsedMs: null,
     lastOutput: null,
     maxDamageDealt: 0,
     encounteredEnemyIds: [firstEnemy.id],
@@ -2335,6 +2341,21 @@ export function playCardFromHand(
 
   if (totalDamageThisAction > state.maxDamageDealt) {
     state.maxDamageDealt = totalDamageThisAction;
+  }
+
+  if (
+    !Number.isFinite(totalDamageThisAction) &&
+    totalDamageThisAction > 0 &&
+    state.firstInfFloor == null
+  ) {
+    const now = Date.now();
+    const startedAt =
+      typeof state.startedAtMs === "number" &&
+      Number.isFinite(state.startedAtMs)
+        ? state.startedAtMs
+        : now;
+    state.firstInfFloor = state.floor;
+    state.firstInfElapsedMs = Math.max(0, Math.round(now - startedAt));
   }
 
   const formattedDmg = formatJapaneseNumber(totalDamageThisAction).text;
