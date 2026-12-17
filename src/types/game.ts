@@ -264,7 +264,13 @@ export interface RelicDef {
   isRepeatable?: boolean;
 }
 
-export type EnemyIntentType = "attack" | "heavy_attack" | "curse_f" | "buff" | "defend";
+export type EnemyIntentType =
+  | "attack"
+  | "heavy_attack"
+  | "shield_shred"
+  | "curse_f"
+  | "buff"
+  | "defend";
 
 export interface EnemyIntent {
   type: EnemyIntentType;

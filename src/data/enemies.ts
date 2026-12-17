@@ -119,8 +119,8 @@ export const STAGES: StageDef[] = [
         gimmickDesc: "難語吸収：コスト2以上の攻撃を40%軽減。軽量な『常』連撃が有効",
         pattern: [
           { type: "buff", value: 4, label: "抽象化 ATK+4" },
-          { type: "heavy_attack", value: 22, label: "概念圧殺 22" },
-          { type: "defend", value: 45, label: "難解装甲 +45" },
+          { type: "attack", value: 18, label: "難解連打 18" },
+          { type: "shield_shred", value: 24, label: "砕盾の概念圧 24" },
         ],
       },
       {
@@ -190,8 +190,8 @@ export const STAGES: StageDef[] = [
         gimmickDesc: "口癖汚染：開戦時、捨札に『不』を1枚混ぜる",
         pattern: [
           { type: "buff", value: 8, label: "龍脈覚醒 ATK+8" },
-          { type: "heavy_attack", value: 32, label: "激昂の咆哮 32" },
-          { type: "defend", value: 95, label: "言葉の鱗 +95" },
+          { type: "heavy_attack", value: 28, label: "激昂の咆哮 28" },
+          { type: "shield_shred", value: 34, label: "龍爪の砕盾撃 34" },
         ],
       },
     ],

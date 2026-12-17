@@ -252,7 +252,7 @@ export const RELIC_LIST: RelicDef[] = [
     name: "論理の城壁",
     rankLabel: "鉄壁",
     category: "scaling",
-    description: "『ぼうぎょ』実行時、この戦闘の防御シールド獲得量 ×1.25 ＆ 戦闘中乗算倍率を ×1.3 累積する。",
+    description: "『ぼうぎょ』実行時、この戦闘の防御シールド獲得量 ×1.25（最大 ×4.5）＆ 戦闘中乗算倍率を ×1.3 累積する。",
     flavor: "守る言葉は、やがて反撃の砲台となる。",
   },
   {

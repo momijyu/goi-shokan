@@ -12,6 +12,8 @@ import {
 } from "@/data/words";
 import {
   createSeededRng,
+  formatDefenseMetricNumber,
+  formatEnemyIntentLabel,
   formatJapaneseNumber,
   getTodayJstDateKey,
   hashStringToSeed,
@@ -25,6 +27,7 @@ import {
   type CommandRole,
   type EnemyDef,
   type EnemyIntent,
+  type EnemyIntentType,
   type PlayerSaveData,
   type RelicDef,
   type WordMasterEntry,
@@ -77,6 +80,11 @@ export type RunPhase =
   | "stage_clear"
   | "gameover";
 
+export interface BattleLogEntry {
+  id: string;
+  summary: string;
+  details?: string[];
+}
 export interface OutputBreakdown {
   baseOutput: number;
   flatAdd: number;
@@ -198,6 +206,7 @@ export interface RunState {
   maxDamageDealt: number;
   encounteredEnemyIds: string[];
   logs: string[];
+  logEntries?: BattleLogEntry[];
 }
 
 function shuffleWithRng<T>(items: T[], rng: () => number): T[] {
@@ -261,10 +270,12 @@ export function getEnemyCurrentIntent(state: RunState): EnemyIntent {
     state.turn >= 6 &&
     state.enemyAtkBonus > 0 &&
     base.type !== "attack" &&
-    base.type !== "heavy_attack";
+    base.type !== "heavy_attack" &&
+    base.type !== "shield_shred";
   if (
     base.type === "attack" ||
     base.type === "heavy_attack" ||
+    base.type === "shield_shred" ||
     isEnragedOverride
   ) {
     const baseAtk = isEnragedOverride ? getEnemyBaseMaxAtk(state.enemy) : base.value;
@@ -280,15 +291,49 @@ export function getEnemyCurrentIntent(state: RunState): EnemyIntent {
         (1 - state.enemyWeakenPct / 100)
     );
     const totalAtk = Math.max(1, weakenedBase + Math.floor(state.enemyAtkBonus * berserkMult));
+    const resolvedType: EnemyIntentType = isEnragedOverride ? "heavy_attack" : base.type;
+    const resolvedLabel = isEnragedOverride
+      ? `激昂強襲 ${formatDefenseMetricNumber(totalAtk)}`
+      : formatEnemyIntentLabel(base.label, totalAtk);
     return {
-      type: isEnragedOverride ? "heavy_attack" : base.type,
+      type: resolvedType,
       value: totalAtk,
-      label: isEnragedOverride
-        ? `激昂強襲 ${totalAtk}`
-        : base.label.replace(/\d+/, String(totalAtk)),
+      label: resolvedLabel,
     };
   }
   return base;
+}
+
+export function isAttackEnemyIntent(type: EnemyIntentType): boolean {
+  return type === "attack" || type === "heavy_attack" || type === "shield_shred";
+}
+
+export function calcIncomingDamageAgainstShield(
+  intent: EnemyIntent,
+  playerShield: number
+): number {
+  if (!isAttackEnemyIntent(intent.type)) return 0;
+  const effectiveShield =
+    intent.type === "shield_shred"
+      ? Math.max(0, playerShield - Math.floor(playerShield * 0.65))
+      : playerShield;
+  return Math.max(0, intent.value - effectiveShield);
+}
+
+/**
+ * Returns how many turns until the enemy next uses `shield_shred` (1 = end of this turn,
+ * 2 = next enemy turn, 3 = 2 turns ahead), or null if the enemy lacks `shield_shred`.
+ */
+export function getTurnsUntilShieldShred(state: RunState): number | null {
+  const len = state.enemy.pattern.length;
+  if (len === 0) return null;
+  for (let offset = 0; offset < len; offset++) {
+    const p = state.enemy.pattern[(state.enemyIntentIdx + offset) % len];
+    if (p.type === "shield_shred") {
+      return offset + 1;
+    }
+  }
+  return null;
 }
 
 function pickRandomByRarity(
@@ -708,6 +753,10 @@ export function startNewRun(
     maxDamageDealt: 0,
     encounteredEnemyIds: [firstEnemy.id],
     logs: startLogs,
+    logEntries: startLogs.map((summary, idx) => ({
+      id: `init_${idx}`,
+      summary,
+    })),
   };
 }
 
@@ -804,13 +853,37 @@ export interface CommandOutputPreview {
   attackHpPercent: number;
   attackRetriggers: number;
   attackLethal: boolean;
+  attackPostProjectedDamage: number;
+  attackPostLethal: boolean;
   guardShield: number;
   guardRetriggers: number;
+  guardPostProjectedDamage: number;
+  guardPostLethal: boolean;
   skillDamage: number;
   skillHpDamage: number;
   skillHpPercent: number;
   skillShield: number;
   skillRetriggers: number;
+  skillPostProjectedDamage: number;
+  skillPostLethal: boolean;
+}
+
+function calcPostActionIncoming(resState: RunState): {
+  projectedDamage: number;
+  lethal: boolean;
+} {
+  if (resState.enemyHp <= 0 || resState.phase !== "battle") {
+    return { projectedDamage: 0, lethal: false };
+  }
+  const intentAfter = getEnemyCurrentIntent(resState);
+  const projectedDamage = calcIncomingDamageAgainstShield(
+    intentAfter,
+    resState.playerShield
+  );
+  return {
+    projectedDamage,
+    lethal: projectedDamage >= resState.playerHp,
+  };
 }
 
 function cloneStateForPreview(state: RunState, minEnergy: number): RunState {
@@ -830,6 +903,7 @@ function cloneStateForPreview(state: RunState, minEnergy: number): RunState {
     mummifiedZeroIds: [...state.mummifiedZeroIds],
     cardCostOverrides: { ...state.cardCostOverrides },
     logs: [],
+    logEntries: [],
   };
 }
 
@@ -849,13 +923,19 @@ export function getCommandOutputPreview(
       attackHpPercent: 0,
       attackRetriggers: 1,
       attackLethal: false,
+      attackPostProjectedDamage: 0,
+      attackPostLethal: false,
       guardShield: 0,
       guardRetriggers: 1,
+      guardPostProjectedDamage: 0,
+      guardPostLethal: false,
       skillDamage: 0,
       skillHpDamage: 0,
       skillHpPercent: 0,
       skillShield: 0,
       skillRetriggers: 1,
+      skillPostProjectedDamage: 0,
+      skillPostLethal: false,
     };
   }
 
@@ -876,9 +956,11 @@ export function getCommandOutputPreview(
       : 0;
   const attackRetriggers = atkRes.lastOutput?.retriggers ?? 1;
   const attackLethal = attackDamage > 0 && atkRes.enemyHp <= 0;
+  const atkPost = calcPostActionIncoming(atkRes);
 
   let guardShield = 0;
   let guardRetriggers = 1;
+  let guardPost = calcPostActionIncoming(state);
   if (!state.relicIds.includes("black_pact_solo")) {
     const guardRes = playCardFromHand(
       cloneStateForPreview(state, minEnergy),
@@ -887,6 +969,7 @@ export function getCommandOutputPreview(
     );
     guardShield = guardRes.lastOutput?.didShield ? guardRes.lastOutput.finalOutput : 0;
     guardRetriggers = guardRes.lastOutput?.retriggers ?? 1;
+    guardPost = calcPostActionIncoming(guardRes);
   }
 
   const skillRes = playCardFromHand(
@@ -902,6 +985,7 @@ export function getCommandOutputPreview(
       : 0;
   const skillShield = skillRes.lastOutput?.didShield ? skillRes.lastOutput.finalOutput : 0;
   const skillRetriggers = skillRes.lastOutput?.retriggers ?? 1;
+  const skillPost = calcPostActionIncoming(skillRes);
 
   return {
     attackDamage,
@@ -909,13 +993,19 @@ export function getCommandOutputPreview(
     attackHpPercent,
     attackRetriggers,
     attackLethal,
+    attackPostProjectedDamage: atkPost.projectedDamage,
+    attackPostLethal: atkPost.lethal,
     guardShield,
     guardRetriggers,
+    guardPostProjectedDamage: guardPost.projectedDamage,
+    guardPostLethal: guardPost.lethal,
     skillDamage,
     skillHpDamage,
     skillHpPercent,
     skillShield,
     skillRetriggers,
+    skillPostProjectedDamage: skillPost.projectedDamage,
+    skillPostLethal: skillPost.lethal,
   };
 }
 
@@ -1233,7 +1323,13 @@ export function playCardFromHand(
     return prevState;
   }
 
-  const state: RunState = { ...prevState, logs: [...prevState.logs] };
+  const state: RunState = {
+    ...prevState,
+    logs: [...prevState.logs],
+    logEntries: [...(prevState.logEntries ?? [])],
+  };
+  const preLogCount = state.logs.length;
+  const baselineBattleMult = state.battleMult;
   let rngStep = state.rngStep;
   const getRng = () => {
     const r = createSeededRng(state.rngSeed + rngStep * 7919);
@@ -1776,7 +1872,11 @@ export function playCardFromHand(
       state.playerShield += shieldGain;
       totalShieldThisAction += shieldGain;
       if (r === 0 && hasLogicWall) {
-        state.battleGuardMult *= 1.25;
+        if (state.battleGuardMult < 4.5) {
+          state.battleGuardMult = Number(
+            Math.min(4.5, state.battleGuardMult * 1.25).toFixed(4)
+          );
+        }
         state.battleMult *= 1.3;
       }
       if (r === 0 && hasIronWallArt && card.attribute === "matter") {
@@ -2337,26 +2437,59 @@ export function playCardFromHand(
     state.maxDamageDealt = totalDamageThisAction;
   }
 
-  const formattedDmg = formatJapaneseNumber(totalDamageThisAction).text;
-  const formattedDef = formatJapaneseNumber(totalShieldThisAction).text;
-  const retriggerLabel = retriggers > 1 ? `（${retriggers}連発動！）` : "";
+  const newSubLogCount = Math.max(0, state.logs.length - preLogCount);
+  const actionSubLogs = state.logs.slice(0, newSubLogCount);
+  state.logs = state.logs.slice(newSubLogCount);
 
+  const formattedDmg = formatJapaneseNumber(totalDamageThisAction).text;
+  const formattedDef = formatDefenseMetricNumber(totalShieldThisAction);
+  const multGainRatio =
+    baselineBattleMult > 0 ? state.battleMult / baselineBattleMult : 1;
+  const hasMultGain = Number.isFinite(multGainRatio) && multGainRatio > 1.01;
+  const multGainSuffix = hasMultGain
+    ? `（戦闘倍率 ×${formatJapaneseNumber(multGainRatio).text}）`
+    : "";
+  const countPrefix = retriggers > 1 ? ` ×${retriggers}回` : "";
+
+  let summary: string;
   if (role === "attack") {
-    state.logs.unshift(`『${card.term}』で攻撃！ ${formattedDmg} ダメージ${retriggerLabel}`);
+    summary = `『${card.term}』${countPrefix || "で攻撃"} → ${formattedDmg} ダメージ${multGainSuffix}`;
   } else if (role === "guard") {
-    state.logs.unshift(`『${card.term}』で防御！ 盾 +${formattedDef}${retriggerLabel}`);
+    summary = `『${card.term}』${countPrefix || "で防御"} → 盾 +${formattedDef}${multGainSuffix}`;
   } else if (totalDamageThisAction > 0) {
-    state.logs.unshift(
-      `『${card.term}』スキル発動！ ${formattedDmg} ダメージ（${card.skillDesc}）${retriggerLabel}`
-    );
+    summary = `『${card.term}』${countPrefix || "スキル"} → ${formattedDmg} ダメージ${multGainSuffix}`;
   } else if (totalShieldThisAction > 0) {
-    state.logs.unshift(
-      `『${card.term}』スキル発動！ 盾 +${formattedDef}（${card.skillDesc}）${retriggerLabel}`
-    );
+    summary = `『${card.term}』${countPrefix || "スキル"} → 盾 +${formattedDef}${multGainSuffix}`;
+  } else if (hasMultGain) {
+    summary = `『${card.term}』${countPrefix || "スキル"} → 戦闘倍率 ×${formatJapaneseNumber(multGainRatio).text}（累計 ×${formatJapaneseNumber(state.battleMult).text}）`;
   } else {
-    state.logs.unshift(`『${card.term}』スキル発動！ ${card.skillDesc}${retriggerLabel}`);
+    summary = `『${card.term}』${countPrefix || "スキル"} → ${card.skillDesc}`;
   }
+
+  const details: string[] = [];
+  if (retriggers > 1) {
+    details.push(`連続発動：${retriggers}回`);
+  }
+  if (hasMultGain) {
+    details.push(
+      `戦闘倍率変化：×${formatJapaneseNumber(baselineBattleMult).text} → ×${formatJapaneseNumber(state.battleMult).text}`
+    );
+  }
+  if (role === "skill") {
+    details.push(`スキル効果：${card.skillDesc}`);
+  }
+  details.push(...actionSubLogs);
+
+  state.logs.unshift(summary);
   state.logs = state.logs.slice(0, 20);
+  state.logEntries = [
+    {
+      id: `act_${state.totalCardsPlayedInRun}_${rngStep}`,
+      summary,
+      details: details.length > 0 ? details : undefined,
+    },
+    ...(state.logEntries ?? []),
+  ].slice(0, 20);
 
   // Check Victory!
   if (state.enemyHp <= 0) {
@@ -2641,14 +2774,17 @@ export function buildCardRewardsFromSave(
   }
 
   // 3rd slot:
-  // On Boss floors, guarantee 1 never-before-seen trial word ("初めて出会う語彙").
-  // On normal floors, keep existing chance for an unowned SR/SSR trial card (preferring unseen).
+  // On Boss floors AND normal floors, offer 1 unowned trial word ("未所持・初見の語彙")
+  // when available so players continuously encounter new vocabulary even outside boss fights.
   let nextUnseenEntries = state.offeredUnseenEntriesInRun;
-  if (state.enemy.isBoss) {
-    const unseenPick = pickUnseenWordForReward(state, save, used, rng);
-    if (unseenPick) {
-      used.add(unseenPick.term);
-      choices.push(toBattleCard(unseenPick, 0, `unseen_${state.floor}`, true));
+  const unseenPick = pickUnseenWordForReward(state, save, used, rng);
+  if (unseenPick) {
+    used.add(unseenPick.term);
+    const idPrefix = state.enemy.isBoss
+      ? `unseen_${state.floor}`
+      : `trial_${state.floor}`;
+    choices.push(toBattleCard(unseenPick, 0, idPrefix, true));
+    if (!save.encounteredWords?.[unseenPick.term]) {
       nextUnseenEntries = appendOfferedUnseenEntry(
         nextUnseenEntries,
         unseenPick.term,
@@ -2658,22 +2794,9 @@ export function buildCardRewardsFromSave(
   }
 
   if (choices.length < 3) {
-    const trialChance = state.floor >= 3 ? 0.35 : 0.2;
-    const encounteredMap = save.encounteredWords ?? {};
-    const unownedRare = WORD_MASTER_LIST.filter(
-      (w) => (w.rank === "SR" || w.rank === "SSR") && !save.ownedWords[w.term] && !used.has(w.term)
-    );
-    const unseenRare = unownedRare.filter((w) => !encounteredMap[w.term]);
-    const rarePool = unseenRare.length > 0 ? unseenRare : unownedRare;
-    if (rarePool.length > 0 && rng() < trialChance) {
-      const trial = rarePool[Math.floor(rng() * rarePool.length)];
-      used.add(trial.term);
-      choices.push(toBattleCard(trial, 0, `trial_${state.floor}`, true));
-    } else {
-      const extra = shuffledOwned.find((p) => !used.has(p.term));
-      if (extra) {
-        choices.push(toBattleCard(extra, 0, `pool_${state.floor}_3`, false));
-      }
+    const extra = shuffledOwned.find((p) => !used.has(p.term));
+    if (extra) {
+      choices.push(toBattleCard(extra, 0, `pool_${state.floor}_3`, false));
     }
   }
 
@@ -2794,6 +2917,22 @@ export function endPlayerTurn(prev: RunState): RunState {
   }
 
   switch (intent.type) {
+    case "shield_shred": {
+      const shredded = Math.floor(state.playerShield * 0.65);
+      state.playerShield = Math.max(0, state.playerShield - shredded);
+      let dmg = intent.value;
+      const absorbed = Math.min(state.playerShield, dmg);
+      state.playerShield -= absorbed;
+      dmg -= absorbed;
+      state.playerHp = Math.max(0, state.playerHp - dmg);
+      const line = `${state.enemy.name} の ${intent.label}！（盾65%破壊 -${formatDefenseMetricNumber(shredded)} / 盾吸収 ${formatDefenseMetricNumber(absorbed)} / 実ダメージ ${formatDefenseMetricNumber(dmg)}）`;
+      state.logs.unshift(line);
+      state.logEntries = [
+        { id: `turn_${state.turn}_${rngStep}`, summary: line },
+        ...(state.logEntries ?? []),
+      ].slice(0, 20);
+      break;
+    }
     case "attack":
     case "heavy_attack": {
       let dmg = intent.value;
@@ -2801,31 +2940,54 @@ export function endPlayerTurn(prev: RunState): RunState {
       state.playerShield -= absorbed;
       dmg -= absorbed;
       state.playerHp = Math.max(0, state.playerHp - dmg);
-      state.logs.unshift(
-        `${state.enemy.name} の ${intent.label}！（盾吸収 ${absorbed} / 実ダメージ ${dmg}）`
-      );
+      const line = `${state.enemy.name} の ${intent.label}！（盾吸収 ${formatDefenseMetricNumber(absorbed)} / 実ダメージ ${formatDefenseMetricNumber(dmg)}）`;
+      state.logs.unshift(line);
+      state.logEntries = [
+        { id: `turn_${state.turn}_${rngStep}`, summary: line },
+        ...(state.logEntries ?? []),
+      ].slice(0, 20);
       break;
     }
-    case "defend":
+    case "defend": {
       state.enemyShield += intent.value;
-      state.logs.unshift(`${state.enemy.name} がシールド +${intent.value} を展開！`);
+      const line = `${state.enemy.name} がシールド +${formatDefenseMetricNumber(intent.value)} を展開！`;
+      state.logs.unshift(line);
+      state.logEntries = [
+        { id: `turn_${state.turn}_${rngStep}`, summary: line },
+        ...(state.logEntries ?? []),
+      ].slice(0, 20);
       break;
-    case "buff":
+    }
+    case "buff": {
       state.enemyAtkBonus += intent.value;
-      state.logs.unshift(`${state.enemy.name} の攻撃力が +${intent.value} 上昇！`);
+      const line = `${state.enemy.name} の攻撃力が +${formatDefenseMetricNumber(intent.value)} 上昇！`;
+      state.logs.unshift(line);
+      state.logEntries = [
+        { id: `turn_${state.turn}_${rngStep}`, summary: line },
+        ...(state.logEntries ?? []),
+      ].slice(0, 20);
       break;
+    }
     case "curse_f": {
       if (state.relicIds.includes("white_revelation_pure")) {
-        state.logs.unshift("無垢なる刃が『不』混入妨害を無効化した！");
+        const line = "無垢なる刃が『不』混入妨害を無効化した！";
+        state.logs.unshift(line);
+        state.logEntries = [
+          { id: `turn_${state.turn}_${rngStep}`, summary: line },
+          ...(state.logEntries ?? []),
+        ].slice(0, 20);
         break;
       }
       const curseWord = getWordMaster("やばい")!;
       for (let i = 0; i < intent.value; i++) {
         nextDiscard.push(toBattleCard(curseWord, 0, `curse_${state.turn}_${i}`));
       }
-      state.logs.unshift(
-        `${state.enemy.name} の妨害！山札に『不：やばい』が ${intent.value} 枚混入！`
-      );
+      const line = `${state.enemy.name} の妨害！山札に『不：やばい』が ${intent.value} 枚混入！`;
+      state.logs.unshift(line);
+      state.logEntries = [
+        { id: `turn_${state.turn}_${rngStep}`, summary: line },
+        ...(state.logEntries ?? []),
+      ].slice(0, 20);
       break;
     }
   }
@@ -2861,7 +3023,7 @@ export function endPlayerTurn(prev: RunState): RunState {
     if (enrageGain > 0) {
       state.enemyAtkBonus += enrageGain;
       state.logs.unshift(
-        `${state.enemy.name} の長期戦激昂！攻撃力 +${enrageGain}（累計 +${state.enemyAtkBonus}）`
+        `${state.enemy.name} の長期戦激昂！攻撃力 +${formatDefenseMetricNumber(enrageGain)}（累計 +${formatDefenseMetricNumber(state.enemyAtkBonus)}）`
       );
     }
   }
@@ -2882,7 +3044,7 @@ export function endPlayerTurn(prev: RunState): RunState {
     shieldCarryRate > 0 ? Math.floor(state.playerShield * shieldCarryRate) : 0;
   state.playerShield = carryShield;
   if (carryShield > 0) {
-    state.logs.unshift(`シールド持ち越し：+${carryShield} を次ターンへ継承！`);
+    state.logs.unshift(`シールド持ち越し：+${formatDefenseMetricNumber(carryShield)} を次ターンへ継承！`);
   }
 
   const carryEnergy = state.relicIds.includes("ice_hourglass")
@@ -3545,6 +3707,13 @@ export function proceedNextBattleFloor(
       new Set([...prev.encounteredEnemyIds, nextEnemy.id])
     ),
     logs: [...startLogs, ...prev.logs].slice(0, 20),
+    logEntries: [
+      ...startLogs.map((summary, idx) => ({
+        id: `flr_${nextFloor}_${idx}`,
+        summary,
+      })),
+      ...(prev.logEntries ?? []),
+    ].slice(0, 20),
   };
 
   applyDrawRelicEffects(
