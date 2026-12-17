@@ -7,7 +7,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ACHIEVEMENTS } from "@/data/achievements";
 import { STAGES } from "@/data/enemies";
 import { getRelicDef } from "@/data/relics";
-import { formatJapaneseNumber, getTodayJstDateKey } from "@/lib/bignum";
+import {
+  formatDurationMs,
+  formatJapaneseNumber,
+  getTodayJstDateKey,
+} from "@/lib/bignum";
+import {
+  compareRankingsByMode,
+  isInfDamage,
+  type RankingLeaderboardMode,
+} from "@/lib/rankingValidation";
 import {
   fetchRankings,
   GAME_RANKING_VERSION,
@@ -27,11 +36,12 @@ export default function RecordsPage() {
   const rankingEnabled = isRankingConfigured();
   const todayDateKey = hydrated ? getTodayJstDateKey() : "";
 
+  const [mode, setMode] = useState<RankingLeaderboardMode>("shallowest_inf");
   const [genre, setGenre] = useState<RankingGenre>("all");
   const [dailyScope, setDailyScope] = useState<"today" | "all">("today");
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [refreshTick, setRefreshTick] = useState(0);
-  const queryKey = `${genre}_${dailyScope}_${stageFilter}_${refreshTick}`;
+  const queryKey = `${mode}_${genre}_${dailyScope}_${stageFilter}_${refreshTick}`;
   const [rankingResult, setRankingResult] = useState<{
     key: string;
     entries: RankingEntry[];
@@ -49,6 +59,7 @@ export default function RecordsPage() {
     if (!rankingEnabled) return;
     let cancelled = false;
     fetchRankings({
+      mode,
       genre,
       dailyScope,
       dailyDate: getTodayJstDateKey(),
@@ -66,7 +77,7 @@ export default function RecordsPage() {
     return () => {
       cancelled = true;
     };
-  }, [rankingEnabled, genre, dailyScope, stageFilter, queryKey]);
+  }, [rankingEnabled, mode, genre, dailyScope, stageFilter, queryKey]);
 
   const loadRankings = () => {
     setRefreshTick((n) => n + 1);
@@ -94,6 +105,8 @@ export default function RecordsPage() {
       cleared: history.cleared,
       reachedFloor: history.reachedFloor,
       maxDamage: history.maxDamage,
+      firstInfFloor: history.firstInfFloor ?? null,
+      firstInfElapsedMs: history.firstInfElapsedMs ?? null,
       relicIds: history.relicIds,
     });
     setSubmittingId(null);
@@ -140,6 +153,9 @@ export default function RecordsPage() {
     (typeof save.runHistories)[number] | null
   >((best, cur) => {
     if (cur.maxDamage <= 0) return best;
+    if (mode === "fastest_inf" && (!isInfDamage(cur.maxDamage) || cur.firstInfElapsedMs == null)) {
+      return best;
+    }
     const curGenre = getRunRankingGenre(cur);
     if (genre !== "all" && curGenre !== genre) return best;
     if (genre === "standard" && stageFilter !== "all" && cur.stageId !== stageFilter) {
@@ -154,7 +170,7 @@ export default function RecordsPage() {
       return best;
     }
     if (!best) return cur;
-    return cur.maxDamage > best.maxDamage ? cur : best;
+    return compareRankingsByMode(cur, best, mode) < 0 ? cur : best;
   }, null);
 
   const hasAnyPositiveHistory = allSubmitCandidates.some((h) => h.maxDamage > 0);
@@ -278,6 +294,39 @@ export default function RecordsPage() {
               </p>
             )}
 
+            {/* Leaderboard Mode Switch: Shallowest Inf vs Fastest Inf */}
+            <div className="space-y-1.5 border-b border-[#221D18] pb-3">
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMode("shallowest_inf")}
+                  className={`border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    mode === "shallowest_inf"
+                      ? "border-[#D4AF37] bg-[#261E0E] text-[#F4D06F]"
+                      : "border-[#2E2822] bg-[#0B0A0E] text-[#968E7E] hover:text-[#ECE6D8]"
+                  }`}
+                >
+                  最浅Inf（総合）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("fastest_inf")}
+                  className={`border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    mode === "fastest_inf"
+                      ? "border-[#5B9BD5] bg-[#0F1B29] text-[#89CFF0]"
+                      : "border-[#2E2822] bg-[#0B0A0E] text-[#968E7E] hover:text-[#ECE6D8]"
+                  }`}
+                >
+                  最速Inf（経過時間）
+                </button>
+              </div>
+              <p className="font-mono text-[11px] text-[#8E8678]">
+                {mode === "shallowest_inf"
+                  ? "並び順：最大ダメージ降順 → Inf同士は初Inf階の昇順（浅い方が上位）→ 同階なら初Infまでの経過時間昇順"
+                  : "別枠スピード競技：初めてInfに到達するまでの経過時間が短い順（同タイムなら初Inf階昇順）"}
+              </p>
+            </div>
+
             {/* Genre Selector + Sub-Filters */}
             <div className="space-y-2.5 border-b border-[#221D18] pb-3">
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
@@ -383,6 +432,7 @@ export default function RecordsPage() {
                 {entries.map((entry, index) => {
                   const rankNum = index + 1;
                   const dmgFmt = formatJapaneseNumber(entry.maxDamage);
+                  const entryIsInf = isInfDamage(entry.maxDamage);
                   const rankBadgeStyle =
                     rankNum === 1
                       ? "border-[#D4AF37] bg-[#2D230B] text-[#F4D06F]"
@@ -440,7 +490,28 @@ export default function RecordsPage() {
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#968E7E]">
                           <span>{entry.stageName}</span>
-                          <span className="font-mono">第{entry.reachedFloor}階</span>
+                          {entryIsInf && entry.firstInfFloor != null ? (
+                            <>
+                              <span className="border border-[#5A4722] bg-[#1E170A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F]">
+                                初Inf 第{entry.firstInfFloor}階
+                              </span>
+                              {entry.firstInfElapsedMs != null && (
+                                <span className="border border-[#2A4259] bg-[#0E1622] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#89CFF0]">
+                                  経過 {formatDurationMs(entry.firstInfElapsedMs)}
+                                </span>
+                              )}
+                              {entry.reachedFloor > entry.firstInfFloor && (
+                                <span className="font-mono text-[10px] text-[#787166]">
+                                  （最終 第{entry.reachedFloor}階）
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="font-mono">
+                              第{entry.reachedFloor}階
+                              {entryIsInf ? "（初Inf階未計測の旧記録）" : ""}
+                            </span>
+                          )}
                           <span className="font-mono text-[10px] text-[#6B6458]">
                             {new Date(entry.createdAt).toLocaleDateString("ja-JP")}
                           </span>
@@ -465,10 +536,26 @@ export default function RecordsPage() {
                       </div>
 
                       <div className="shrink-0 text-right font-mono">
-                        <span className="block text-[10px] text-[#8E8678]">最大一撃</span>
-                        <span className={`text-lg font-bold ${dmgFmt.colorClass}`}>
-                          {dmgFmt.text}
-                        </span>
+                        {mode === "fastest_inf" ? (
+                          <>
+                            <span className="block text-[10px] text-[#8E8678]">初Infタイム</span>
+                            <span className="text-lg font-bold text-[#89CFF0]">
+                              {formatDurationMs(entry.firstInfElapsedMs)}
+                            </span>
+                            <span className="block text-[10px] text-[#F4D06F]">
+                              {entry.firstInfFloor != null
+                                ? `第${entry.firstInfFloor}階でInf`
+                                : `第${entry.reachedFloor}階`}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="block text-[10px] text-[#8E8678]">最大一撃</span>
+                            <span className={`text-lg font-bold ${dmgFmt.colorClass}`}>
+                              {dmgFmt.text}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -514,6 +601,14 @@ export default function RecordsPage() {
                           <span className="font-mono text-xs text-[#968E7E]">
                             第{h.reachedFloor}階
                           </span>
+                          {isInfDamage(h.maxDamage) && h.firstInfFloor != null && (
+                            <span className="border border-[#5A4722] bg-[#1E170A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#F4D06F]">
+                              初Inf 第{h.firstInfFloor}階
+                              {h.firstInfElapsedMs != null
+                                ? ` (${formatDurationMs(h.firstInfElapsedMs)})`
+                                : ""}
+                            </span>
+                          )}
                         </div>
                         {h.relicIds.length > 0 && (
                           <div className="mt-1 flex flex-wrap gap-1">

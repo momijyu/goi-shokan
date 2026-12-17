@@ -3,8 +3,13 @@
 import { getTodayJstDateKey } from "@/lib/bignum";
 import { getValidationCatalog } from "@/lib/rankingCatalog";
 import {
+  compareFastestInfRankings,
+  compareRankingsByMode,
+  compareShallowestInfRankings,
   detectSuspiciousRun,
+  isInfDamage,
   validateRunConsistency,
+  type RankingLeaderboardMode,
   type RunProofSummary,
 } from "@/lib/rankingValidation";
 import type { RunHistoryEntry } from "@/types/game";
@@ -72,6 +77,8 @@ export interface RankingEntry {
   cleared: boolean;
   reachedFloor: number;
   maxDamage: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
   relicIds: string[];
   gameVersion: string;
   createdAt: string;
@@ -89,6 +96,8 @@ interface RawRankingRow {
   reached_floor: number;
   is_inf: boolean;
   max_damage: number;
+  first_inf_floor?: number | null;
+  first_inf_elapsed_ms?: number | null;
   relic_ids: string[] | null;
   game_version?: string | null;
   created_at: string;
@@ -133,6 +142,8 @@ export interface SubmitRankingInput {
   cleared: boolean;
   reachedFloor: number;
   maxDamage: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
   relicIds: string[];
   gameVersion?: string;
   runProof?: RunProofSummary;
@@ -144,6 +155,14 @@ function isMissingAntiCheatColumnError(status: number, body: string): boolean {
     body.includes("is_flagged") ||
     body.includes("suspect_reason") ||
     body.includes("run_proof")
+  );
+}
+
+function isMissingInfMetaColumnError(status: number, body: string): boolean {
+  if (status !== 400 && status !== 404) return false;
+  return (
+    body.includes("first_inf_floor") ||
+    body.includes("first_inf_elapsed_ms")
   );
 }
 
@@ -195,10 +214,23 @@ export async function submitRankingScore(
   }
 
   const trimmedName = input.playerName.trim().slice(0, 16) || "名無しの召喚士";
-  const isInf = !Number.isFinite(input.maxDamage) && input.maxDamage > 0;
+  const isInf = isInfDamage(input.maxDamage);
   const numericDamage = isInf
     ? MAX_FINITE_DB_DAMAGE
     : Math.min(MAX_FINITE_DB_DAMAGE, Math.max(0, Math.floor(input.maxDamage)));
+  const reachedFloor = Math.max(1, Math.min(9999, Math.floor(input.reachedFloor)));
+  const firstInfFloor =
+    isInf &&
+    typeof input.firstInfFloor === "number" &&
+    Number.isFinite(input.firstInfFloor)
+      ? Math.max(1, Math.min(reachedFloor, Math.floor(input.firstInfFloor)))
+      : null;
+  const firstInfElapsedMs =
+    isInf &&
+    typeof input.firstInfElapsedMs === "number" &&
+    Number.isFinite(input.firstInfElapsedMs)
+      ? Math.max(0, Math.min(86_400_000, Math.floor(input.firstInfElapsedMs)))
+      : null;
   const suspect = detectSuspiciousRun(input, input.runProof);
 
   const legacyPayload = {
@@ -209,18 +241,24 @@ export async function submitRankingScore(
     is_daily: Boolean(input.isDaily),
     daily_date: input.isDaily ? input.dailyDate ?? getTodayJstDateKey() : null,
     cleared: Boolean(input.cleared),
-    reached_floor: Math.max(1, Math.min(9999, Math.floor(input.reachedFloor))),
+    reached_floor: reachedFloor,
     is_inf: isInf,
     max_damage: numericDamage,
     relic_ids: input.relicIds.slice(0, 100),
     game_version: input.gameVersion?.trim() || GAME_RANKING_VERSION,
   };
 
-  const extendedPayload = {
+  const antiCheatPayload = {
     ...legacyPayload,
     is_flagged: suspect.isFlagged,
     suspect_reason: suspect.reasons.length > 0 ? suspect.reasons.join(",") : null,
     run_proof: input.runProof ?? {},
+  };
+
+  const fullPayload = {
+    ...antiCheatPayload,
+    first_inf_floor: firstInfFloor,
+    first_inf_elapsed_ms: firstInfElapsedMs,
   };
 
   try {
@@ -229,31 +267,28 @@ export async function submitRankingScore(
       Prefer: "return=minimal,resolution=ignore-duplicates",
     });
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(extendedPayload),
-    });
-    if (res.ok) return { ok: true };
-
-    const errBody = await res.text().catch(() => "");
-    if (isMissingAntiCheatColumnError(res.status, errBody)) {
-      const retry = await fetch(endpoint, {
+    const payloads = [fullPayload, antiCheatPayload, legacyPayload];
+    for (let i = 0; i < payloads.length; i++) {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers,
-        body: JSON.stringify(legacyPayload),
+        body: JSON.stringify(payloads[i]),
       });
-      if (retry.ok) return { ok: true };
-      return {
-        ok: false,
-        error: await formatSupabaseHttpError(retry, input.stageId),
-      };
-    }
+      if (res.ok) return { ok: true };
 
-    return {
-      ok: false,
-      error: await formatSupabaseHttpError(res, input.stageId, errBody),
-    };
+      const errBody = await res.text().catch(() => "");
+      const canFallback =
+        i < payloads.length - 1 &&
+        (isMissingInfMetaColumnError(res.status, errBody) ||
+          isMissingAntiCheatColumnError(res.status, errBody));
+      if (!canFallback) {
+        return {
+          ok: false,
+          error: await formatSupabaseHttpError(res, input.stageId, errBody),
+        };
+      }
+    }
+    return { ok: false, error: "送信に失敗しました" };
   } catch {
     return { ok: false, error: "通信エラー" };
   }
@@ -282,17 +317,27 @@ export async function submitGenreBestRecords(
   failedCount: number;
   firstError?: string;
 }> {
-  const bestByBucket = new Map<string, RunHistoryEntry>();
+  const shallowestByBucket = new Map<string, RunHistoryEntry>();
+  const fastestInfByBucket = new Map<string, RunHistoryEntry>();
   for (const h of histories) {
     if (h.maxDamage <= 0) continue;
     const bucketKey = getRunRankingBucketKey(h);
-    const prev = bestByBucket.get(bucketKey);
-    if (!prev || h.maxDamage > prev.maxDamage) {
-      bestByBucket.set(bucketKey, h);
+    const prevShallowest = shallowestByBucket.get(bucketKey);
+    if (!prevShallowest || compareShallowestInfRankings(h, prevShallowest) < 0) {
+      shallowestByBucket.set(bucketKey, h);
+    }
+    if (isInfDamage(h.maxDamage) && h.firstInfElapsedMs != null) {
+      const prevFastest = fastestInfByBucket.get(bucketKey);
+      if (!prevFastest || compareFastestInfRankings(h, prevFastest) < 0) {
+        fastestInfByBucket.set(bucketKey, h);
+      }
     }
   }
 
-  const targets = Array.from(bestByBucket.values());
+  const targetById = new Map<string, RunHistoryEntry>();
+  for (const h of shallowestByBucket.values()) targetById.set(h.id, h);
+  for (const h of fastestInfByBucket.values()) targetById.set(h.id, h);
+  const targets = Array.from(targetById.values());
   if (targets.length === 0) {
     return { submittedCount: 0, failedCount: 0 };
   }
@@ -309,6 +354,8 @@ export async function submitGenreBestRecords(
         cleared: h.cleared,
         reachedFloor: h.reachedFloor,
         maxDamage: h.maxDamage,
+        firstInfFloor: h.firstInfFloor ?? null,
+        firstInfElapsedMs: h.firstInfElapsedMs ?? null,
         relicIds: h.relicIds,
       })
     )
@@ -328,6 +375,7 @@ export async function submitGenreBestRecords(
 }
 
 export async function fetchRankings(options?: {
+  mode?: RankingLeaderboardMode;
   genre?: RankingGenre;
   dailyScope?: "today" | "all";
   dailyDate?: string;
@@ -337,14 +385,32 @@ export async function fetchRankings(options?: {
 }): Promise<{ entries: RankingEntry[]; error?: string }> {
   const cfg = getSupabaseConfig();
   if (!cfg) return { entries: [], error: "Supabase未設定" };
+  const mode: RankingLeaderboardMode = options?.mode ?? "shallowest_inf";
 
-  const buildFetchParams = (filterFlagged: boolean) => {
+  const buildFetchParams = (filterFlagged: boolean, includeInfMeta: boolean) => {
+    const baseCols =
+      "id,run_id,player_name,stage_id,stage_name,is_daily,daily_date,cleared,reached_floor,is_inf,max_damage,relic_ids,game_version,created_at";
+    const select = includeInfMeta
+      ? `${baseCols},first_inf_floor,first_inf_elapsed_ms`
+      : baseCols;
+    const order = includeInfMeta
+      ? mode === "fastest_inf"
+        ? "first_inf_elapsed_ms.asc.nullslast,first_inf_floor.asc.nullslast,created_at.asc"
+        : "is_inf.desc,max_damage.desc,first_inf_floor.asc.nullslast,first_inf_elapsed_ms.asc.nullslast,reached_floor.desc,created_at.asc"
+      : "is_inf.desc,max_damage.desc,reached_floor.desc,created_at.asc";
+
     const params = new URLSearchParams({
-      select:
-        "id,run_id,player_name,stage_id,stage_name,is_daily,daily_date,cleared,reached_floor,is_inf,max_damage,relic_ids,game_version,created_at",
-      order: "is_inf.desc,max_damage.desc,reached_floor.desc,created_at.asc",
+      select,
+      order,
       limit: String(options?.limit ?? 50),
     });
+
+    if (mode === "fastest_inf") {
+      params.append("is_inf", "eq.true");
+      if (includeInfMeta) {
+        params.append("first_inf_elapsed_ms", "not.is.null");
+      }
+    }
 
     if (filterFlagged) {
       params.append("is_flagged", "eq.false");
@@ -381,34 +447,41 @@ export async function fetchRankings(options?: {
   };
 
   try {
-    let res = await fetch(
-      `${cfg.url}/rest/v1/rankings?${buildFetchParams(true).toString()}`,
-      {
-        method: "GET",
-        headers: buildSupabaseHeaders(cfg.key),
-        cache: "no-store",
-      }
-    );
-    if (!res.ok) {
+    const attempts: [boolean, boolean][] = [
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ];
+    let res: Response | null = null;
+    for (let i = 0; i < attempts.length; i++) {
+      const [filterFlagged, includeInfMeta] = attempts[i];
+      res = await fetch(
+        `${cfg.url}/rest/v1/rankings?${buildFetchParams(filterFlagged, includeInfMeta).toString()}`,
+        {
+          method: "GET",
+          headers: buildSupabaseHeaders(cfg.key),
+          cache: "no-store",
+        }
+      );
+      if (res.ok) break;
+
       const errBody = await res.text().catch(() => "");
-      if (isMissingAntiCheatColumnError(res.status, errBody)) {
-        res = await fetch(
-          `${cfg.url}/rest/v1/rankings?${buildFetchParams(false).toString()}`,
-          {
-            method: "GET",
-            headers: buildSupabaseHeaders(cfg.key),
-            cache: "no-store",
-          }
-        );
-      } else {
-        return {
-          entries: [],
-          error: await formatSupabaseHttpError(res, undefined, errBody),
-        };
+      const missingFlagged = isMissingAntiCheatColumnError(res.status, errBody);
+      const missingInfMeta = isMissingInfMetaColumnError(res.status, errBody);
+      if (i < attempts.length - 1 && (missingFlagged || missingInfMeta)) {
+        continue;
       }
+      return {
+        entries: [],
+        error: await formatSupabaseHttpError(res, undefined, errBody),
+      };
     }
-    if (!res.ok) {
-      return { entries: [], error: await formatSupabaseHttpError(res) };
+    if (!res || !res.ok) {
+      return {
+        entries: [],
+        error: res ? await formatSupabaseHttpError(res) : "通信エラー",
+      };
     }
     const rows = (await res.json()) as RawRankingRow[];
     const catalog = getValidationCatalog();
@@ -416,6 +489,14 @@ export async function fetchRankings(options?: {
     for (const row of rows) {
       const relicIds = Array.isArray(row.relic_ids) ? row.relic_ids : [];
       const maxDamage = row.is_inf ? Infinity : row.max_damage;
+      const firstInfFloor =
+        row.is_inf && typeof row.first_inf_floor === "number"
+          ? row.first_inf_floor
+          : null;
+      const firstInfElapsedMs =
+        row.is_inf && typeof row.first_inf_elapsed_ms === "number"
+          ? row.first_inf_elapsed_ms
+          : null;
       const consistency = validateRunConsistency(
         {
           runId: row.run_id,
@@ -427,13 +508,23 @@ export async function fetchRankings(options?: {
           cleared: row.cleared,
           reachedFloor: row.reached_floor,
           maxDamage,
+          firstInfFloor,
+          firstInfElapsedMs,
           relicIds,
           gameVersion: row.game_version ?? undefined,
         },
         catalog
       );
       if (!consistency.ok) continue;
-      if (detectSuspiciousRun({ reachedFloor: row.reached_floor, maxDamage, relicIds, cleared: row.cleared }).isFlagged) {
+      if (
+        detectSuspiciousRun({
+          reachedFloor: row.reached_floor,
+          maxDamage,
+          firstInfFloor,
+          relicIds,
+          cleared: row.cleared,
+        }).isFlagged
+      ) {
         continue;
       }
       entries.push({
@@ -447,11 +538,14 @@ export async function fetchRankings(options?: {
         cleared: row.cleared,
         reachedFloor: row.reached_floor,
         maxDamage,
+        firstInfFloor,
+        firstInfElapsedMs,
         relicIds,
         gameVersion: row.game_version ?? "legacy",
         createdAt: row.created_at,
       });
     }
+    entries.sort((a, b) => compareRankingsByMode(a, b, mode));
     return { entries };
   } catch {
     return { entries: [], error: "通信エラー" };

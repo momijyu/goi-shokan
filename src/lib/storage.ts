@@ -12,6 +12,7 @@ import { getTodayJstDateKey, hashStringToSeed } from "@/lib/bignum";
 import { getRunRankingBucketKey } from "@/lib/rankings";
 import { getValidationCatalog, VALID_RELIC_ID_SET } from "@/lib/rankingCatalog";
 import {
+  compareShallowestInfRankings,
   sanitizeRelicIds,
   sanitizeRunHistoryEntry,
   VALID_STAGE_IDS,
@@ -210,11 +211,7 @@ function clampEncounteredWords(
 }
 
 function isBetterRunRecord(next: RunHistoryEntry, prev: RunHistoryEntry): boolean {
-  if (next.maxDamage !== prev.maxDamage) return next.maxDamage > prev.maxDamage;
-  if (next.reachedFloor !== prev.reachedFloor) {
-    return next.reachedFloor > prev.reachedFloor;
-  }
-  return Boolean(next.cleared) && !prev.cleared;
+  return compareShallowestInfRankings(next, prev) < 0;
 }
 
 function mergeBestRunRecords(
@@ -492,6 +489,18 @@ export function loadActiveRunState(): RunState | null {
     }
     return {
       ...parsed,
+      startedAtMs:
+        typeof parsed.startedAtMs === "number" && Number.isFinite(parsed.startedAtMs)
+          ? parsed.startedAtMs
+          : Date.now(),
+      firstInfFloor:
+        typeof parsed.firstInfFloor === "number" && Number.isFinite(parsed.firstInfFloor)
+          ? Math.floor(parsed.firstInfFloor)
+          : null,
+      firstInfElapsedMs:
+        typeof parsed.firstInfElapsedMs === "number" && Number.isFinite(parsed.firstInfElapsedMs)
+          ? Math.max(0, Math.floor(parsed.firstInfElapsedMs))
+          : null,
       relicIds: validRelics,
     } as RunState;
   } catch {
