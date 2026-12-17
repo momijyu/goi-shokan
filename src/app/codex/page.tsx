@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { HelpCircle, Lock, PackageOpen } from "lucide-react";
+import { Flame, HelpCircle, Lock, PackageOpen } from "lucide-react";
 import { AttributeGuideBar } from "@/components/AttributeGuideBar";
+import { DailyHighLowDialog } from "@/components/DailyHighLowDialog";
 import { useSaveData } from "@/components/GameShell";
 import {
   WordCard,
@@ -29,6 +30,7 @@ import {
 import { RELIC_LIST } from "@/data/relics";
 import { loadAllVocabPacks, VOCAB_PACK_DEFS } from "@/data/vocabPacks";
 import { getWordMaster, THEME_PACKS } from "@/data/words";
+import { hasDailyHighLowAvailable } from "@/lib/storage";
 import {
   type EncounteredWordEntry,
   type OwnedWord,
@@ -47,6 +49,7 @@ export default function CodexPage() {
   const [cardDisplayMode, setCardDisplayMode] =
     useState<WordCardDisplayMode>("meaning");
   const [quizTargets, setQuizTargets] = useState<WordMasterEntry[] | null>(null);
+  const [dailyHighLowOpen, setDailyHighLowOpen] = useState(false);
   const [selectedWord, setSelectedWord] = useState<
     | (WordMasterEntry &
         Partial<Pick<OwnedWord, "obtainCount" | "firstSnippet">> &
@@ -147,6 +150,22 @@ export default function CodexPage() {
               value={cardDisplayMode}
               onChange={setCardDisplayMode}
             />
+            <button
+              type="button"
+              onClick={() => setDailyHighLowOpen(true)}
+              className={`inline-flex cursor-pointer items-center gap-1 border px-3 py-1.5 font-serif text-xs font-extrabold transition-colors ${
+                hasDailyHighLowAvailable(save)
+                  ? "border-[#D4AF37] bg-[#261E0E] text-[#F4D06F] hover:bg-[#3A2E14]"
+                  : "border-[#3A332A] bg-[#141218] text-[#8E8678]"
+              }`}
+            >
+              <Flame className="h-3.5 w-3.5" />
+              <span>
+                {hasDailyHighLowAvailable(save)
+                  ? "デイリーハイ＆ロー"
+                  : "ハイ＆ロー済"}
+              </span>
+            </button>
             <button
               type="button"
               onClick={handleLaunchQuiz}
@@ -703,6 +722,10 @@ export default function CodexPage() {
         }
         targets={quizTargets ?? []}
         candidateTerms={Object.keys(save.ownedWords)}
+      />
+      <DailyHighLowDialog
+        open={dailyHighLowOpen}
+        onOpenChange={setDailyHighLowOpen}
       />
     </div>
   );

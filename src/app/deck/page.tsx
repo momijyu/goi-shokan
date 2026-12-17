@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Crown,
+  Flame,
   HelpCircle,
   LayoutGrid,
   Plus,
@@ -18,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { AttributeGuideBar } from "@/components/AttributeGuideBar";
+import { DailyHighLowDialog } from "@/components/DailyHighLowDialog";
 import { useSaveData } from "@/components/GameShell";
 import {
   WordCard,
@@ -37,6 +39,7 @@ import {
 import {
   applyDeckPresetInSave,
   deleteDeckPresetInSave,
+  hasDailyHighLowAvailable,
   isPresetSyncedWithSave,
   MAX_DECK_PRESETS,
   saveDeckPresetInSave,
@@ -69,8 +72,9 @@ export default function DeckPage() {
   const [presetNameInput, setPresetNameInput] = useState("");
   const [presetsOpen, setPresetsOpen] = useState(true);
   const [cardDisplayMode, setCardDisplayMode] =
-    useState<WordCardDisplayMode>("meaning");
+    useState<WordCardDisplayMode>("battle");
   const [quizTargets, setQuizTargets] = useState<WordMasterEntry[] | null>(null);
+  const [dailyHighLowOpen, setDailyHighLowOpen] = useState(false);
   const learningMap = save.wordLearningStatus ?? {};
   const learningCount = Object.values(learningMap).filter(
     (s) => s === "learning"
@@ -541,6 +545,22 @@ export default function DeckPage() {
             />
             <button
               type="button"
+              onClick={() => setDailyHighLowOpen(true)}
+              className={`inline-flex cursor-pointer items-center gap-1 border px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                hasDailyHighLowAvailable(save)
+                  ? "border-[#D4AF37] bg-[#261E0E] text-[#F4D06F] hover:bg-[#3A2E14]"
+                  : "border-[#3A332A] bg-[#141218] text-[#8E8678]"
+              }`}
+            >
+              <Flame className="h-3.5 w-3.5" />
+              <span>
+                {hasDailyHighLowAvailable(save)
+                  ? "ハイ＆ロー"
+                  : "ハイ＆ロー済"}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 const targets = selectQuizTargets(save.ownedWords, learningMap, 5);
                 if (targets.length > 0) setQuizTargets(targets);
@@ -691,6 +711,10 @@ export default function DeckPage() {
         }
         targets={quizTargets ?? []}
         candidateTerms={Object.keys(save.ownedWords)}
+      />
+      <DailyHighLowDialog
+        open={dailyHighLowOpen}
+        onOpenChange={setDailyHighLowOpen}
       />
     </div>
   );

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsc -p tsconfig.test.json && node -r ./scripts/register-test-paths.cjs --test .next/test-dist/lib/__tests__/rankingValidation.test.js .next/test-dist/lib/__tests__/gameplayTuning.test.js"
+    "test": "tsc -p tsconfig.test.json && node -r ./scripts/register-test-paths.cjs --test .next/test-dist/lib/__tests__/rankingValidation.test.js .next/test-dist/lib/__tests__/gameplayTuning.test.js .next/test-dist/lib/__tests__/wordDefinitions.test.js"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

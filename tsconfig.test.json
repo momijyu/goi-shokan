@@ -17,6 +17,7 @@
     "src/lib/battleEngine.ts",
     "src/lib/wordDefinitions.ts",
     "src/lib/__tests__/rankingValidation.test.ts",
-    "src/lib/__tests__/gameplayTuning.test.ts"
+    "src/lib/__tests__/gameplayTuning.test.ts",
+    "src/lib/__tests__/wordDefinitions.test.ts"
   ]
 }
