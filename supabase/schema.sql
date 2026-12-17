@@ -22,6 +22,14 @@ create table if not exists public.rankings (
     and max_damage <= 1.79e308
     and not (max_damage = 'NaN'::double precision)
   ),
+  first_inf_floor integer check (
+    first_inf_floor is null
+    or (first_inf_floor between 1 and 9999)
+  ),
+  first_inf_elapsed_ms bigint check (
+    first_inf_elapsed_ms is null
+    or (first_inf_elapsed_ms >= 0 and first_inf_elapsed_ms <= 86400000)
+  ),
   relic_ids jsonb not null default '[]'::jsonb check (
     jsonb_typeof(relic_ids) = 'array'
     and jsonb_array_length(relic_ids) <= 100
@@ -40,20 +48,32 @@ create table if not exists public.rankings (
     or (stage_id = 'stage_1' and reached_floor >= 5)
     or (stage_id in ('stage_2', 'stage_random', 'stage_impromptu') and reached_floor >= 6)
     or (stage_id = 'stage_3' and reached_floor >= 7)
+  ),
+  constraint rankings_first_inf_floor_check check (
+    first_inf_floor is null
+    or (is_inf and first_inf_floor <= reached_floor)
+  ),
+  constraint rankings_first_inf_elapsed_check check (
+    first_inf_elapsed_ms is null
+    or is_inf
   )
 );
 
 create index if not exists idx_rankings_overall
-  on public.rankings (is_inf desc, max_damage desc, reached_floor desc, created_at asc);
+  on public.rankings (is_inf desc, max_damage desc, first_inf_floor asc nulls last, first_inf_elapsed_ms asc nulls last, reached_floor desc, created_at asc);
 
 create index if not exists idx_rankings_version_overall
-  on public.rankings (game_version, is_inf desc, max_damage desc, reached_floor desc, created_at asc);
+  on public.rankings (game_version, is_inf desc, max_damage desc, first_inf_floor asc nulls last, first_inf_elapsed_ms asc nulls last, reached_floor desc, created_at asc);
 
 create index if not exists idx_rankings_daily
-  on public.rankings (is_daily, daily_date, is_inf desc, max_damage desc, reached_floor desc, created_at asc);
+  on public.rankings (is_daily, daily_date, is_inf desc, max_damage desc, first_inf_floor asc nulls last, first_inf_elapsed_ms asc nulls last, reached_floor desc, created_at asc);
 
 create index if not exists idx_rankings_stage
-  on public.rankings (stage_id, is_inf desc, max_damage desc, reached_floor desc, created_at asc);
+  on public.rankings (stage_id, is_inf desc, max_damage desc, first_inf_floor asc nulls last, first_inf_elapsed_ms asc nulls last, reached_floor desc, created_at asc);
+
+create index if not exists idx_rankings_fastest_inf
+  on public.rankings (first_inf_elapsed_ms asc nulls last, first_inf_floor asc nulls last, created_at asc)
+  where is_inf = true;
 
 create index if not exists idx_rankings_flagged_created
   on public.rankings (is_flagged, created_at desc);
@@ -117,9 +137,9 @@ begin
     end if;
   end loop;
 
-  if (new.is_inf or new.max_damage >= 1e30) and new.reached_floor <= 2 and v_relic_count = 0 then
+  if ((new.is_inf or new.max_damage >= 1e30) and least(new.reached_floor, coalesce(new.first_inf_floor, new.reached_floor)) <= 2 and v_relic_count = 0) then
     v_reasons := array_append(v_reasons, 'low_floor_extreme_damage');
-  elsif new.is_inf and new.reached_floor < 7 and v_relic_count <= 1 then
+  elsif new.is_inf and least(new.reached_floor, coalesce(new.first_inf_floor, new.reached_floor)) < 7 and v_relic_count <= 1 then
     v_reasons := array_append(v_reasons, 'early_infinity_damage');
   end if;
 
@@ -194,6 +214,8 @@ create policy "rankings_insert_public"
     )
     and max_damage > 0
     and max_damage <= 1.79e308
+    and (first_inf_floor is null or (is_inf and first_inf_floor between 1 and reached_floor))
+    and (first_inf_elapsed_ms is null or (is_inf and first_inf_elapsed_ms between 0 and 86400000))
     and jsonb_typeof(relic_ids) = 'array'
     and jsonb_array_length(relic_ids) <= 100
     and jsonb_typeof(run_proof) = 'object'

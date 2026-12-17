@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AnimatePresence } from "framer-motion";
 import { Loader2, X } from "lucide-react";
 import { BoosterPackArt } from "@/components/BoosterPackArt";
+import { DailyHighLowDialog } from "@/components/DailyHighLowDialog";
 import { useSaveData } from "@/components/GameShell";
 import { SummonCeremonyPanel } from "@/components/MiningRevealEffects";
 import { PackOpeningTheater } from "@/components/PackOpeningTheater";
@@ -35,7 +36,9 @@ import {
   applyMiningPackToSave,
   applyRandomPackToSave,
   getPackPoints,
+  getTodayDailyHighLowState,
   hasDailyFreePackAvailable,
+  hasDailyHighLowAvailable,
   setWordLearningStatusInSave,
   updateDeckPoolInSave,
 } from "@/lib/storage";
@@ -115,9 +118,12 @@ export default function SummonHallPage() {
     null
   );
   const [vocabPools, setVocabPools] = useState<Record<string, WordMasterEntry[]>>({});
+  const [dailyHighLowOpen, setDailyHighLowOpen] = useState(false);
 
   const packPoints = hydrated ? getPackPoints(save) : 0;
   const dailyFreeAvailable = hydrated ? hasDailyFreePackAvailable(save) : false;
+  const dailyHighLowAvailable = hydrated ? hasDailyHighLowAvailable(save) : false;
+  const dailyHighLowState = hydrated ? getTodayDailyHighLowState(save) : null;
 
   useEffect(() => {
     const onOpenPackTab = () => {
@@ -364,6 +370,24 @@ export default function SummonHallPage() {
                 className="game-btn-emerald cursor-pointer px-3 py-1 font-mono text-xs font-bold"
               >
                 本日無料パックあり
+              </button>
+            )}
+
+            {hydrated && (
+              <button
+                type="button"
+                onClick={() => setDailyHighLowOpen(true)}
+                className={`cursor-pointer border px-3 py-1 font-mono text-xs font-bold transition-colors ${
+                  dailyHighLowAvailable
+                    ? "border-[#D4AF37] bg-[#261E0E] text-[#F4D06F] hover:bg-[#352A14]"
+                    : "border-[#322B22] bg-[#141218] text-[#8E8678] hover:border-[#5A4722]"
+                }`}
+              >
+                {dailyHighLowAvailable
+                  ? dailyHighLowState && dailyHighLowState.streak > 0
+                    ? `ハイ＆ロー挑戦中（${dailyHighLowState.streak}勝）`
+                    : "デイリーハイ＆ロー（本日未挑戦）"
+                  : `ハイ＆ロー済（+${dailyHighLowState?.awardedPoints ?? 0}pt）`}
               </button>
             )}
 
@@ -636,11 +660,28 @@ export default function SummonHallPage() {
                   : "パックを選ぶとそのまま開封シアターへ移ります。結晶は迷宮挑戦や新規語彙採掘で獲得できます。"}
               </p>
             </div>
-            <div className="shrink-0 font-mono text-xs text-[#F4D06F]">
-              所持結晶：{packPoints} pt
-              {dailyFreeAvailable && !isTenPullShelf
-                ? "（本日無料枠あり）"
-                : ""}
+            <div className="flex flex-wrap items-center gap-2 shrink-0 font-mono text-xs text-[#F4D06F]">
+              <span>
+                所持結晶：{packPoints} pt
+                {dailyFreeAvailable && !isTenPullShelf
+                  ? "（本日無料枠あり）"
+                  : ""}
+              </span>
+              {hydrated && (
+                <button
+                  type="button"
+                  onClick={() => setDailyHighLowOpen(true)}
+                  className={`cursor-pointer border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    dailyHighLowAvailable
+                      ? "border-[#D4AF37] bg-[#261E0E] text-[#F4D06F] hover:bg-[#3A2E14]"
+                      : "border-[#322B22] bg-[#141218] text-[#8E8678]"
+                  }`}
+                >
+                  {dailyHighLowAvailable
+                    ? "ハイ＆ローで結晶を稼ぐ"
+                    : `ハイ＆ロー済 (+${dailyHighLowState?.awardedPoints ?? 0}pt)`}
+                </button>
+              )}
             </div>
           </div>
 
@@ -782,6 +823,10 @@ export default function SummonHallPage() {
             </button>
           ) : null
         }
+      />
+      <DailyHighLowDialog
+        open={dailyHighLowOpen}
+        onOpenChange={setDailyHighLowOpen}
       />
     </div>
   );

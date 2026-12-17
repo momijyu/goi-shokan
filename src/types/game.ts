@@ -324,6 +324,9 @@ export interface RunHistoryEntry {
   cleared: boolean;
   reachedFloor: number;
   maxDamage: number;
+  firstInfFloor?: number | null;
+  firstInfElapsedMs?: number | null;
+  elapsedMs?: number | null;
   relicIds: string[];
   createdAt: string;
 }
@@ -337,6 +340,15 @@ export interface DeckPreset {
 }
 
 export type WordLearningStatus = "known" | "learning" | "mastered";
+
+export interface DailyHighLowState {
+  date: string;
+  status: "in_progress" | "cashed_out" | "busted" | "exhausted";
+  streak: number;
+  awardedPoints: number;
+  currentTerm: string | null;
+  usedTerms: string[];
+}
 
 export interface PlayerSaveData {
   guestName: string;
@@ -358,6 +370,7 @@ export interface PlayerSaveData {
   packPoints?: number;
   lastFreePackDate?: string | null;
   totalPacksOpened?: number;
+  dailyHighLow?: DailyHighLowState | null;
   recentTextHashes?: string[];
   tutorialDismissed?: boolean;
   fastDungeonMode?: boolean;

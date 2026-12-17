@@ -6,6 +6,7 @@ import {
   formatCombatAlignedNumber,
   formatDefenseMetricNumber,
   formatEnemyIntentLabel,
+  formatDurationMs,
   formatIntegerWithCommas,
   formatPercentOfRemaining,
 } from "../bignum";
@@ -25,6 +26,15 @@ import {
   resolveLibraryQuizBonus,
   startNewRun,
 } from "../battleEngine";
+import {
+  calcDailyHighLowMissReward,
+  calcDailyHighLowReward,
+  calcRunPackPointReward,
+  cashOutDailyHighLowInSave,
+  getPackPoints,
+  hasDailyHighLowAvailable,
+  resolveDailyHighLowAnswerInSave,
+} from "../storage";
 import { pickBestDefinitionForSkill } from "../wordDefinitions";
 import type { PlayerSaveData, WordMasterEntry } from "../../types/game";
 
@@ -434,4 +444,132 @@ test("playCardFromHand produces concise 1-line summary and expandable details on
       topEntry.details.some((d) => d.includes("連続発動：2回")) &&
       topEntry.details.some((d) => d.includes("天元の方程式"))
   );
+});
+
+test("calcRunPackPointReward scales uncapped by floor*10 plus 100 clear bonus (300F = 3100pt)", () => {
+  assert.equal(
+    calcRunPackPointReward(["stage_1"], {
+      stageId: "stage_1",
+      cleared: true,
+      reachedFloor: 300,
+    }),
+    3100
+  );
+  assert.equal(
+    calcRunPackPointReward([], {
+      stageId: "stage_1",
+      cleared: true,
+      reachedFloor: 300,
+    }),
+    3160
+  );
+  assert.equal(
+    calcRunPackPointReward(["stage_1"], {
+      stageId: "stage_1",
+      cleared: true,
+      reachedFloor: 5,
+    }),
+    150
+  );
+  assert.equal(
+    calcRunPackPointReward([], {
+      stageId: "stage_1",
+      cleared: false,
+      reachedFloor: 3,
+    }),
+    30
+  );
+});
+
+test("daily high-and-low awards 150 + streak*10 on cash-out, half on miss, and has no streak cap", () => {
+  assert.equal(calcDailyHighLowReward(0), 0);
+  assert.equal(calcDailyHighLowReward(1), 160);
+  assert.equal(calcDailyHighLowReward(5), 200);
+  assert.equal(calcDailyHighLowReward(15), 300);
+  assert.equal(calcDailyHighLowMissReward(0), 0);
+  assert.equal(calcDailyHighLowMissReward(5), 100);
+
+  const baseSave = makeTestSave(
+    ["示唆", "剣", "盾", "思う", "守る", "光", "言葉", "論理", "感情", "感覚", "物質", "追撃"],
+    "示唆"
+  );
+  const day1 = "2026-12-13";
+  const day2 = "2026-12-14";
+  assert.equal(hasDailyHighLowAvailable(baseSave, day1), true);
+
+  // 5 consecutive correct answers -> cash out 200 pt
+  let cur = baseSave;
+  const streakTerms = ["示唆", "剣", "盾", "思う", "守る"];
+  for (const term of streakTerms) {
+    const r = resolveDailyHighLowAnswerInSave(cur, term, true, day1);
+    assert.equal(r.status, "in_progress");
+    cur = r.next;
+  }
+  assert.equal(cur.dailyHighLow?.streak, 5);
+  assert.equal(getPackPoints(cur), 1000); // pending until cash out or miss
+  const cashed = cashOutDailyHighLowInSave(cur, day1);
+  assert.equal(cashed.status, "cashed_out");
+  assert.equal(cashed.awardedPoints, 200);
+  assert.equal(getPackPoints(cashed.next), 1200);
+  assert.equal(hasDailyHighLowAvailable(cashed.next, day1), false);
+  assert.equal(hasDailyHighLowAvailable(cashed.next, day2), true);
+
+  // Miss on day 2 after 12 wins -> half of (150 + 12*10) = 135 pt
+  let day2Save = cashed.next;
+  for (let i = 0; i < 12; i++) {
+    day2Save = resolveDailyHighLowAnswerInSave(day2Save, `word_${i}`, true, day2).next;
+  }
+  const busted = resolveDailyHighLowAnswerInSave(day2Save, "word_12", false, day2);
+  assert.equal(busted.status, "busted");
+  assert.equal(busted.awardedPoints, 135);
+  assert.equal(getPackPoints(busted.next), 1335);
+  assert.equal(hasDailyHighLowAvailable(busted.next, day2), false);
+
+  // Miss on Q1 (streak 0) -> 0 pt
+  const instantMiss = resolveDailyHighLowAnswerInSave(baseSave, "示唆", false, day1);
+  assert.equal(instantMiss.status, "busted");
+  assert.equal(instantMiss.awardedPoints, 0);
+  assert.equal(getPackPoints(instantMiss.next), 1000);
+});
+
+test("firstInfFloor and firstInfElapsedMs lock on the first Infinity hit and formatDurationMs formats times", () => {
+  assert.equal(formatDurationMs(12_340), "12.3秒");
+  assert.equal(formatDurationMs(252_000), "4分12秒");
+  assert.equal(formatDurationMs(3_785_000), "1時間03分05秒");
+  assert.equal(formatDurationMs(null), "--");
+
+  const save = makeTestSave(["剣", "盾", "思う", "守る", "光", "言葉"], "剣");
+  const baseRun = startNewRun(save, "stage_1", false);
+  const card = baseRun.hand[0];
+  const floor11Run = {
+    ...baseRun,
+    floor: 11,
+    startedAtMs: Date.now() - 185_000,
+    battleMult: 1e308,
+    energy: 10,
+    enemyHp: 1e308,
+    enemyShield: 0,
+  };
+  const afterFirstInf = playCardFromHand(floor11Run, card.instanceId, "attack");
+  assert.equal(afterFirstInf.maxDamageDealt, Infinity);
+  assert.equal(afterFirstInf.firstInfFloor, 11);
+  assert.ok(
+    afterFirstInf.firstInfElapsedMs != null &&
+      afterFirstInf.firstInfElapsedMs >= 180_000
+  );
+
+  // Reaching deeper floor and hitting Infinity again does NOT overwrite firstInfFloor
+  const card2 = afterFirstInf.hand[0] ?? { ...card, instanceId: "copy_2" };
+  const floor17Run = {
+    ...afterFirstInf,
+    floor: 17,
+    phase: "battle" as const,
+    hand: [card2],
+    enemyHp: 1e308,
+    energy: 10,
+    battleMult: 1e308,
+  };
+  const afterLaterInf = playCardFromHand(floor17Run, card2.instanceId, "attack");
+  assert.equal(afterLaterInf.firstInfFloor, 11);
+  assert.equal(afterLaterInf.firstInfElapsedMs, afterFirstInf.firstInfElapsedMs);
 });

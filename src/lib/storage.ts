@@ -12,12 +12,14 @@ import { getTodayJstDateKey, hashStringToSeed } from "@/lib/bignum";
 import { getRunRankingBucketKey } from "@/lib/rankings";
 import { getValidationCatalog, VALID_RELIC_ID_SET } from "@/lib/rankingCatalog";
 import {
+  compareShallowestInfRankings,
   sanitizeRelicIds,
   sanitizeRunHistoryEntry,
   VALID_STAGE_IDS,
 } from "@/lib/rankingValidation";
 import {
   formatSkillDescription,
+  type DailyHighLowState,
   type DeckPreset,
   type EncounteredWordEntry,
   type OwnedWord,
@@ -75,6 +77,7 @@ export function createInitialSaveData(): PlayerSaveData {
     packPoints: INITIAL_PACK_POINTS,
     lastFreePackDate: null,
     totalPacksOpened: 0,
+    dailyHighLow: null,
     recentTextHashes: [],
     tutorialDismissed: false,
     fastDungeonMode: false,
@@ -101,7 +104,7 @@ export function calcRunPackPointReward(
   history: Pick<RunHistoryEntry, "stageId" | "cleared" | "reachedFloor">
 ): number {
   const floorPts = Math.max(1, Math.floor(history.reachedFloor)) * 10;
-  const clearPts = history.cleared ? 60 : 0;
+  const clearPts = history.cleared ? 100 : 0;
   const firstClearPts =
     history.cleared && !clearedStages.includes(history.stageId) ? 60 : 0;
   return floorPts + clearPts + firstClearPts;
@@ -208,11 +211,7 @@ function clampEncounteredWords(
 }
 
 function isBetterRunRecord(next: RunHistoryEntry, prev: RunHistoryEntry): boolean {
-  if (next.maxDamage !== prev.maxDamage) return next.maxDamage > prev.maxDamage;
-  if (next.reachedFloor !== prev.reachedFloor) {
-    return next.reachedFloor > prev.reachedFloor;
-  }
-  return Boolean(next.cleared) && !prev.cleared;
+  return compareShallowestInfRankings(next, prev) < 0;
 }
 
 function mergeBestRunRecords(
@@ -411,6 +410,7 @@ export function loadSaveData(): PlayerSaveData {
         typeof parsed.totalPacksOpened === "number"
           ? Math.max(0, Math.floor(parsed.totalPacksOpened))
           : 0,
+      dailyHighLow: sanitizeDailyHighLowState(parsed.dailyHighLow),
       recentTextHashes: parsed.recentTextHashes ?? [],
       fastDungeonMode: Boolean(parsed.fastDungeonMode),
     };
@@ -489,6 +489,18 @@ export function loadActiveRunState(): RunState | null {
     }
     return {
       ...parsed,
+      startedAtMs:
+        typeof parsed.startedAtMs === "number" && Number.isFinite(parsed.startedAtMs)
+          ? parsed.startedAtMs
+          : Date.now(),
+      firstInfFloor:
+        typeof parsed.firstInfFloor === "number" && Number.isFinite(parsed.firstInfFloor)
+          ? Math.floor(parsed.firstInfFloor)
+          : null,
+      firstInfElapsedMs:
+        typeof parsed.firstInfElapsedMs === "number" && Number.isFinite(parsed.firstInfElapsedMs)
+          ? Math.max(0, Math.floor(parsed.firstInfElapsedMs))
+          : null,
       relicIds: validRelics,
     } as RunState;
   } catch {
@@ -1005,6 +1017,217 @@ export function recordEncounteredWordsInSave(
 }
 
 export const WORD_QUIZ_FIRST_MASTERY_POINTS = 15;
+export const DAILY_HIGH_LOW_BASE_POINTS = 150;
+export const DAILY_HIGH_LOW_STEP_POINTS = 10;
+
+export function calcDailyHighLowReward(streak: number): number {
+  if (!Number.isFinite(streak) || streak < 1) return 0;
+  return DAILY_HIGH_LOW_BASE_POINTS + Math.floor(streak) * DAILY_HIGH_LOW_STEP_POINTS;
+}
+
+export function calcDailyHighLowMissReward(streak: number): number {
+  const pending = calcDailyHighLowReward(streak);
+  return pending > 0 ? Math.floor(pending / 2) : 0;
+}
+
+function sanitizeDailyHighLowState(raw: unknown): DailyHighLowState | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Partial<DailyHighLowState>;
+  if (typeof rec.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rec.date)) {
+    return null;
+  }
+  const status =
+    rec.status === "in_progress" ||
+    rec.status === "cashed_out" ||
+    rec.status === "busted" ||
+    rec.status === "exhausted"
+      ? rec.status
+      : "in_progress";
+  const streak =
+    typeof rec.streak === "number" && Number.isFinite(rec.streak)
+      ? Math.max(0, Math.floor(rec.streak))
+      : 0;
+  const awardedPoints =
+    typeof rec.awardedPoints === "number" && Number.isFinite(rec.awardedPoints)
+      ? Math.max(0, Math.floor(rec.awardedPoints))
+      : 0;
+  const currentTerm =
+    typeof rec.currentTerm === "string" && rec.currentTerm.trim()
+      ? rec.currentTerm.trim()
+      : null;
+  const usedTerms = Array.isArray(rec.usedTerms)
+    ? Array.from(
+        new Set(
+          rec.usedTerms.filter(
+            (t): t is string => typeof t === "string" && t.trim().length > 0
+          )
+        )
+      )
+    : [];
+  return {
+    date: rec.date,
+    status,
+    streak,
+    awardedPoints,
+    currentTerm,
+    usedTerms,
+  };
+}
+
+export function getTodayDailyHighLowState(
+  data: Pick<PlayerSaveData, "dailyHighLow">,
+  todayKey = getTodayJstDateKey()
+): DailyHighLowState {
+  if (data.dailyHighLow && data.dailyHighLow.date === todayKey) {
+    return data.dailyHighLow;
+  }
+  return {
+    date: todayKey,
+    status: "in_progress",
+    streak: 0,
+    awardedPoints: 0,
+    currentTerm: null,
+    usedTerms: [],
+  };
+}
+
+export function hasDailyHighLowAvailable(
+  data: Pick<PlayerSaveData, "dailyHighLow">,
+  todayKey = getTodayJstDateKey()
+): boolean {
+  return getTodayDailyHighLowState(data, todayKey).status === "in_progress";
+}
+
+export function setDailyHighLowCurrentTermInSave(
+  current: PlayerSaveData,
+  term: string,
+  todayKey = getTodayJstDateKey()
+): PlayerSaveData {
+  const prev = getTodayDailyHighLowState(current, todayKey);
+  if (prev.status !== "in_progress" || prev.currentTerm === term) {
+    return current;
+  }
+  const next: PlayerSaveData = {
+    ...current,
+    dailyHighLow: {
+      ...prev,
+      currentTerm: term,
+    },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function resolveDailyHighLowAnswerInSave(
+  current: PlayerSaveData,
+  term: string,
+  isCorrect: boolean,
+  todayKey = getTodayJstDateKey()
+): {
+  next: PlayerSaveData;
+  streak: number;
+  awardedPoints: number;
+  status: DailyHighLowState["status"];
+} {
+  const prev = getTodayDailyHighLowState(current, todayKey);
+  if (prev.status !== "in_progress") {
+    return {
+      next: current,
+      streak: prev.streak,
+      awardedPoints: prev.awardedPoints,
+      status: prev.status,
+    };
+  }
+
+  const nextUsed = prev.usedTerms.includes(term)
+    ? prev.usedTerms
+    : [...prev.usedTerms, term];
+
+  if (isCorrect) {
+    const nextStreak = prev.streak + 1;
+    const nextLearning = {
+      ...(current.wordLearningStatus ?? {}),
+      [term]: "mastered" as WordLearningStatus,
+    };
+    const next: PlayerSaveData = {
+      ...current,
+      wordLearningStatus: nextLearning,
+      dailyHighLow: {
+        date: todayKey,
+        status: "in_progress",
+        streak: nextStreak,
+        awardedPoints: 0,
+        currentTerm: null,
+        usedTerms: nextUsed,
+      },
+    };
+    saveSaveData(next);
+    return {
+      next,
+      streak: nextStreak,
+      awardedPoints: 0,
+      status: "in_progress",
+    };
+  }
+
+  const awarded = calcDailyHighLowMissReward(prev.streak);
+  const next: PlayerSaveData = {
+    ...current,
+    packPoints: getPackPoints(current) + awarded,
+    dailyHighLow: {
+      date: todayKey,
+      status: "busted",
+      streak: prev.streak,
+      awardedPoints: awarded,
+      currentTerm: null,
+      usedTerms: nextUsed,
+    },
+  };
+  saveSaveData(next);
+  return {
+    next,
+    streak: prev.streak,
+    awardedPoints: awarded,
+    status: "busted",
+  };
+}
+
+export function cashOutDailyHighLowInSave(
+  current: PlayerSaveData,
+  todayKey = getTodayJstDateKey(),
+  exhausted = false
+): {
+  next: PlayerSaveData;
+  awardedPoints: number;
+  status: DailyHighLowState["status"];
+} {
+  const prev = getTodayDailyHighLowState(current, todayKey);
+  if (prev.status !== "in_progress" || prev.streak < 1) {
+    return {
+      next: current,
+      awardedPoints: prev.awardedPoints,
+      status: prev.status,
+    };
+  }
+  const awarded = calcDailyHighLowReward(prev.streak);
+  const status: DailyHighLowState["status"] = exhausted ? "exhausted" : "cashed_out";
+  const next: PlayerSaveData = {
+    ...current,
+    packPoints: getPackPoints(current) + awarded,
+    dailyHighLow: {
+      ...prev,
+      status,
+      awardedPoints: awarded,
+      currentTerm: null,
+    },
+  };
+  saveSaveData(next);
+  return {
+    next,
+    awardedPoints: awarded,
+    status,
+  };
+}
 
 export function setWordLearningStatusInSave(
   current: PlayerSaveData,
